@@ -1,0 +1,70 @@
+name: Release Installers
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux
+            build_cmd: npm --prefix desktop run build:linux
+          - os: macos-latest
+            platform: darwin
+            build_cmd: npm --prefix desktop run build:mac
+          - os: windows-latest
+            platform: win32
+            build_cmd: npm --prefix desktop run build:win
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build Linux native helpers (X11 + Wayland)
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y libx11-dev libxtst-dev libei-dev libsystemd-dev
+          mkdir -p native/bin/linux
+          g++ -O2 -std=c++17 native/linux/input_helper_x11.cpp -lX11 -lXtst -o native/bin/linux/maia-input-helper-x11
+          g++ -O2 -std=c++17 native/linux/input_helper_wayland.cpp -lei -lsystemd -o native/bin/linux/maia-input-helper-wayland
+
+      - name: Build macOS native helper
+        if: matrix.platform == 'darwin'
+        run: |
+          mkdir -p native/bin/darwin
+          clang++ -O2 -std=c++17 native/macos/input_helper.cpp -framework ApplicationServices -framework CoreGraphics -o native/bin/darwin/maia-input-helper
+
+      - name: Build Windows native helper
+        if: matrix.platform == 'win32'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path native/bin/win32 | Out-Null
+          g++ -O2 -std=c++17 native/windows/input_helper.cpp -luser32 -o native/bin/win32/maia-input-helper.exe
+
+      - name: Install desktop dependencies
+        run: npm --prefix desktop install
+
+      - name: Package Electron installer
+        run: ${{ matrix.build_cmd }}
+
+      - name: Upload installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: maia-remote-${{ matrix.platform }}
+          path: |
+            desktop/dist/*.AppImage
+            desktop/dist/*.deb
+            desktop/dist/*.dmg
+            desktop/dist/*.zip
+            desktop/dist/*.exe

@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  server-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install server dependencies
+        run: npm --prefix server ci || npm --prefix server install
+      - name: Run signaling & protocol tests
+        run: npm --prefix server test
+
+  native-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install X11/XTest and Wayland libei/systemd dev headers
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxtst-dev libei-dev libsystemd-dev
+      - name: Build Linux X11 and Wayland input helpers
+        run: |
+          mkdir -p native/bin/linux
+          g++ -O2 -std=c++17 native/linux/input_helper_x11.cpp -lX11 -lXtst -o native/bin/linux/maia-input-helper-x11
+          g++ -O2 -std=c++17 native/linux/input_helper_wayland.cpp -lei -lsystemd -o native/bin/linux/maia-input-helper-wayland
+
+  native-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build macOS input helper
+        run: |
+          mkdir -p native/bin/darwin
+          clang++ -O2 -std=c++17 native/macos/input_helper.cpp -framework ApplicationServices -framework CoreGraphics -o native/bin/darwin/maia-input-helper
+
+  native-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Windows input helper
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path native/bin/win32 | Out-Null
+          g++ -O2 -std=c++17 native/windows/input_helper.cpp -luser32 -o native/bin/win32/maia-input-helper.exe

@@ -1,0 +1,20 @@
+[Unit]
+Description=Maia Remote HTTP and WebSocket signaling server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=maia
+Group=maia
+WorkingDirectory=/opt/maia-remote/current/server
+Environment=NODE_ENV=production
+EnvironmentFile=/etc/maia-remote/remote.env
+ExecStart=/usr/bin/node src/server.js
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,12 @@
+# Dedicated domain example. Change domain, TLS certificates, and include path.
+# Generate the location snippet using:
+#   node --env-file=.env deploy/render-nginx.mjs > /etc/nginx/maia-remote-location.conf
+server {
+    listen 443 ssl;
+    server_name remote.example.com;
+
+    ssl_certificate /etc/letsencrypt/live/remote.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/remote.example.com/privkey.pem;
+
+    include /etc/nginx/maia-remote-location.conf;
+}

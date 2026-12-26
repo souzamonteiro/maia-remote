@@ -1,0 +1,19 @@
+services:
+  maia-remote:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: maia-remote-server
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3091
+    ports:
+      - "127.0.0.1:3091:3091"
+    volumes:
+      - maia_remote_logs:/var/log/maia-remote
+
+volumes:
+  maia_remote_logs:

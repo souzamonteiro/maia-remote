@@ -1,0 +1,170 @@
+const path = require('node:path');
+const fs = require('node:fs');
+const { app, BrowserWindow, desktopCapturer, ipcMain, systemPreferences, Tray, Menu, nativeImage } = require('electron');
+const { loadOrCreateIdentity, signChallenge } = require('./identity');
+const { NativeInputBridge } = require('./input-bridge');
+const { LocalAuditLogger } = require('./local-audit');
+const { TrustedPeersStore } = require('./trusted-peers');
+
+let mainWindow = null;
+let tray = null;
+let inputBridge = null;
+let localAudit = null;
+let trustedPeers = null;
+let sessionActive = false;
+
+function resolveClientIndex() {
+  const packaged = path.join(process.resourcesPath || '', 'client', 'index.html');
+  if (fs.existsSync(packaged)) return packaged;
+  return path.join(__dirname, '..', '..', 'client', 'index.html');
+}
+
+function getPermissionWarning() {
+  if (process.platform === 'darwin') {
+    const screenStatus = systemPreferences.getMediaAccessStatus?.('screen');
+    const accessibilityOk = systemPreferences.isTrustedAccessibilityClient?.(false);
+    const missing = [];
+    if (screenStatus && screenStatus !== 'granted') missing.push('Screen Recording');
+    if (accessibilityOk === false) missing.push('Accessibility (for mouse/keyboard control)');
+    if (missing.length) {
+      return `macOS permissions required: ${missing.join(' and ')}. Enable them in System Settings > Privacy & Security.`;
+    }
+  }
+  if (!inputBridge?.helperPath) {
+    const expected = process.platform === 'linux' && (process.env.XDG_SESSION_TYPE === 'wayland' || process.env.WAYLAND_DISPLAY)
+      ? 'maia-input-helper-wayland'
+      : 'maia-input-helper';
+    return `Native input helper (${expected}) not found. Screen sharing works, but remote mouse/keyboard control is disabled until it is built.`;
+  }
+  return null;
+}
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1120,
+    height: 760,
+    minWidth: 800,
+    minHeight: 560,
+    title: 'Maia Remote',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+
+  const serverUrl = process.env.MAIA_REMOTE_SERVER;
+  const indexPath = resolveClientIndex();
+  mainWindow.loadFile(indexPath, serverUrl ? { query: { server: serverUrl } } : undefined);
+
+  mainWindow.on('closed', () => {
+    inputBridge?.releaseAllKeys();
+    mainWindow = null;
+  });
+}
+
+function createTray() {
+  // 16x16 blue-dot PNG icon encoded as data URL (zero external asset dependency)
+  const iconDataUrl =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAWUlEQVR4nGNgGAWjgP6A' +
+    'kYGB4T8DA8N/BgYGBhAJxkBiMBuI/yNJMzEwMDD+h5nAhCYOU8OIJg4zgQnMHGYCE5g5zAQmMHOYCUxg5jATmMDM' +
+    'YSYwgZkDAGl1Cw9i89t8AAAAAElFTkSuQmCC';
+  const icon = nativeImage.createFromDataURL(iconDataUrl);
+  tray = new Tray(icon);
+  tray.setToolTip('Maia Remote');
+  const menu = Menu.buildFromTemplate([
+    {
+      label: 'Open Maia Remote',
+      click: () => {
+        if (mainWindow) {
+          mainWindow.show();
+          mainWindow.focus();
+        } else {
+          createWindow();
+        }
+      },
+    },
+    { type: 'separator' },
+    {
+      label: 'Quit',
+      click: () => app.quit(),
+    },
+  ]);
+  tray.setContextMenu(menu);
+  tray.on('double-click', () => {
+    if (mainWindow) {
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+}
+
+app.whenReady().then(() => {
+  inputBridge = new NativeInputBridge(process.resourcesPath);
+  localAudit = new LocalAuditLogger(app.getPath('userData'));
+  trustedPeers = new TrustedPeersStore(app.getPath('userData'));
+
+  ipcMain.handle('maia:get-identity', () => loadOrCreateIdentity(app.getPath('userData')));
+  ipcMain.handle('maia:sign-challenge', (_event, nonce) => signChallenge(app.getPath('userData'), nonce));
+
+  ipcMain.handle('maia:get-platform-info', () => ({
+    platform: process.platform,
+    arch: process.arch,
+    hasNativeHelper: Boolean(inputBridge?.helperPath),
+    permissionWarning: getPermissionWarning(),
+  }));
+
+  ipcMain.handle('maia:get-screen-sources', async () => {
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: { width: 320, height: 180 },
+    });
+    return sources.map(s => ({ id: s.id, name: s.name }));
+  });
+
+  ipcMain.on('maia:input-event', (_event, evt) => {
+    if (sessionActive) {
+      inputBridge?.sendEvent(evt);
+    }
+  });
+
+  ipcMain.on('maia:release-all-keys', () => {
+    inputBridge?.releaseAllKeys();
+  });
+
+  ipcMain.on('maia:set-session-active', (_event, active) => {
+    sessionActive = Boolean(active);
+    if (!sessionActive) {
+      inputBridge?.releaseAllKeys();
+    }
+  });
+
+  ipcMain.on('maia:audit-log', (_event, entry) => {
+    if (entry && typeof entry.event === 'string') {
+      localAudit?.record(entry.event, entry.details || {});
+    }
+  });
+
+  ipcMain.handle('maia:get-trusted-state', () => trustedPeers.load());
+  ipcMain.handle('maia:set-unattended', (_event, enabled) => trustedPeers.setUnattendedEnabled(enabled));
+  ipcMain.handle('maia:trust-peer', (_event, peer) => trustedPeers.trustPeer(peer));
+  ipcMain.handle('maia:find-trusted-peer', (_event, fingerprint) => trustedPeers.findTrustedPeer(fingerprint));
+  ipcMain.handle('maia:clear-trusted-peers', () => trustedPeers.clearAll());
+
+  createTray();
+  createWindow();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on('window-all-closed', () => {
+  inputBridge?.dispose();
+  if (process.platform !== 'darwin') app.quit();
+});
+
+app.on('before-quit', () => {
+  inputBridge?.dispose();
+});

@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Maia Remote</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot" id="connectionDot"></span>
+        <div>
+          <h1>Maia Remote</h1>
+          <p class="subtitle" data-i18n="subtitle">Remote access made simple.</p>
+        </div>
+      </div>
+      <div class="topbar-meta">
+        <select id="langSelect" class="lang-select" aria-label="Language">
+          <option value="en">EN</option>
+          <option value="pt">PT</option>
+          <option value="es">ES</option>
+        </select>
+        <span class="badge" id="modeBadge">Web Controller</span>
+        <span class="badge badge-muted" id="serverStatus">Connecting...</span>
+      </div>
+    </header>
+
+    <main class="main-grid" id="lobbyView">
+      <section class="card host-card" id="hostCard">
+        <div class="card-header">
+          <span class="status-pill" id="hostStatusPill">Desktop app required to receive connections</span>
+        </div>
+        <div class="address-block" id="addressBlock">
+          <p class="label" data-i18n="yourAddress">Your Maia Address</p>
+          <div class="address-row">
+            <code class="maia-address" id="myAddress">--- --- ---</code>
+            <button class="btn btn-secondary" id="copyAddressBtn" type="button" data-i18n="copy" disabled>Copy</button>
+          </div>
+          <p class="hint" id="hostHint" data-i18n="hostHint">Share this address with the technician assisting you.</p>
+          <div class="screen-select-wrap" id="screenSelectWrap" hidden>
+            <label for="screenSelect" class="label" data-i18n="displayToShare">Display to Share</label>
+            <select id="screenSelect" class="select-input"></select>
+          </div>
+          <div class="screen-select-wrap" id="qualitySelectWrap" hidden>
+            <label for="qualitySelect" class="label" data-i18n="qualityPreset">Stream Quality Preset</label>
+            <select id="qualitySelect" class="select-input">
+              <option value="office">Office (15 fps · up to 1.5 Mbps)</option>
+              <option value="balanced" selected>Balanced (30 fps · up to 4 Mbps)</option>
+              <option value="smooth">Smooth (60 fps · up to 8 Mbps)</option>
+            </select>
+          </div>
+          <div class="unattended-controls" id="unattendedControls" hidden>
+            <label class="checkbox-label">
+              <input type="checkbox" id="unattendedToggle" />
+              <span data-i18n="allowUnattended">Allow unattended access for trusted devices</span>
+            </label>
+            <button class="btn btn-secondary" id="clearTrustedBtn" type="button" hidden>Clear Trusted (0)</button>
+          </div>
+        </div>
+        <div class="permission-warnings" id="osPermissionNote" hidden></div>
+      </section>
+
+      <section class="card connect-card">
+        <h2 data-i18n="connectTitle">Connect to another computer</h2>
+        <form id="connectForm" class="connect-form">
+          <label for="remoteAddressInput" class="label" data-i18n="remoteAddressLabel">Remote Maia Address</label>
+          <div class="input-row">
+            <input
+              id="remoteAddressInput"
+              type="text"
+              inputmode="numeric"
+              autocomplete="off"
+              placeholder="e.g. 482 719 305"
+              maxlength="14"
+              required
+            />
+            <button class="btn btn-primary" id="connectBtn" type="submit" data-i18n="connectBtn">Connect</button>
+          </div>
+          <div class="form-options">
+            <label class="checkbox-label">
+              <input type="checkbox" id="reqControlInput" checked />
+              <span data-i18n="reqControl">Request mouse &amp; keyboard control</span>
+            </label>
+            <label class="checkbox-label">
+              <input type="checkbox" id="reqTransferFiles" />
+              <span data-i18n="reqTransfer">Request file transfer &amp; clipboard sync</span>
+            </label>
+          </div>
+        </form>
+        <p class="status-message" id="connectStatus" role="status"></p>
+        <div class="recent-wrap" id="recentWrap" hidden>
+          <p class="label" data-i18n="recentConnections">Recent Connections</p>
+          <div class="recent-list" id="recentList"></div>
+        </div>
+        <p class="hint" id="webDownloadHint" data-i18n="webDownloadHint" hidden>
+          Need to be controlled? Install Maia Remote Desktop on the target computer (Windows, macOS, or Linux) to get its 9-digit Maia Address.
+        </p>
+      </section>
+    </main>
+
+    <section class="session-view" id="sessionView" hidden>
+      <div class="session-bar">
+        <div class="session-info">
+          <span class="live-indicator"></span>
+          <strong id="sessionTitle">Active Session</strong>
+          <span class="badge" id="sessionRoleBadge">Controller</span>
+          <span class="badge badge-muted" id="sessionStats"></span>
+        </div>
+        <div class="session-actions">
+          <button class="btn btn-secondary" id="mobileKeyboardBtn" type="button" data-i18n="keyboardBtn" title="Open virtual keyboard">Keyboard</button>
+          <button class="btn btn-secondary" id="rightClickBtn" type="button" data-i18n="rightClickBtn" title="Send right click on next tap">Right Click</button>
+          <button class="btn btn-secondary" id="escKeyBtn" type="button" title="Send Escape key">Esc</button>
+          <button class="btn btn-secondary" id="ctrlAltDelBtn" type="button" title="Send Ctrl+Alt+Del">Ctrl+Alt+Del</button>
+          <button class="btn btn-secondary" id="syncClipboardBtn" type="button" hidden>Send Clipboard</button>
+          <button class="btn btn-secondary" id="sendFileBtn" type="button" hidden>Send File</button>
+          <input type="file" id="fileInput" hidden />
+          <button class="btn btn-secondary" id="fullscreenBtn" type="button" data-i18n="fullscreenBtn">Fullscreen</button>
+          <button class="btn btn-danger" id="disconnectBtn" type="button" data-i18n="disconnectBtn">Disconnect</button>
+        </div>
+      </div>
+
+      <div class="viewport-wrap" id="viewportWrap">
+        <video id="remoteVideo" autoplay playsinline muted></video>
+        <input
+          id="mobileKeyInput"
+          class="mobile-key-proxy"
+          type="text"
+          autocomplete="off"
+          autocorrect="off"
+          autocapitalize="off"
+          spellcheck="false"
+          aria-label="Virtual keyboard input"
+        />
+        <div class="host-active-overlay" id="hostActiveOverlay" hidden>
+          <div class="host-overlay-card">
+            <h3>Remote Session Active</h3>
+            <p id="hostActivePeer">A technician is currently viewing your screen.</p>
+            <button class="btn btn-danger" id="hostDisconnectBtn" type="button">Disconnect Immediately</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>Encrypted WebRTC P2P / TURN</span>
+      <span>v0.1.0 &middot; <a href="https://www.maiaplatform.org/" target="_blank" rel="noopener noreferrer">Maia Platform</a></span>
+    </footer>
+  </div>
+
+  <!-- Incoming Session Authorization Modal -->
+  <div class="modal-backdrop" id="authModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
+      <h2 id="authModalTitle" data-i18n="authTitle">Remote Access Request</h2>
+      <p id="authRequesterText">A remote user would like to access your computer.</p>
+      <div class="permissions-list">
+        <p class="label" data-i18n="requestedPermissions">Requested Permissions</p>
+        <label class="checkbox-label">
+          <input type="checkbox" id="grantViewScreen" checked disabled />
+          <span data-i18n="permViewScreen">View my screen</span>
+        </label>
+        <label class="checkbox-label">
+          <input type="checkbox" id="grantControlInput" checked />
+          <span data-i18n="permControlInput">Control mouse and keyboard</span>
+        </label>
+        <label class="checkbox-label">
+          <input type="checkbox" id="grantTransferFiles" />
+          <span data-i18n="permTransferFiles">Transfer files and sync clipboard</span>
+        </label>
+        <label class="checkbox-label" id="trustDeviceWrap" hidden>
+          <input type="checkbox" id="trustDeviceCheckbox" />
+          <span data-i18n="trustDevice">Trust this verified device for future sessions</span>
+        </label>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" id="declineBtn" type="button" data-i18n="declineBtn">Decline</button>
+        <button class="btn btn-primary" id="acceptBtn" type="button" data-i18n="acceptBtn">Accept</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
