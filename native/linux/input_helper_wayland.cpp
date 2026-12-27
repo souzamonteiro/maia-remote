@@ -1,3 +1,4 @@
+#include <fcntl.h>
 #include <libei-1.0/libei.h>
 #include <linux/input-event-codes.h>
 #include <poll.h>
@@ -6,16 +7,19 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cstdint>
 #include <iostream>
 #include <sstream>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 namespace {
 
 std::unordered_set<uint32_t> g_pressedKeys;
+std::unordered_set<uint32_t> g_pressedButtons;
 std::unordered_set<struct ei_device*> g_emulating;
 
 sd_bus* g_bus = nullptr;
@@ -23,8 +27,8 @@ struct ei* g_ei = nullptr;
 struct ei_seat* g_seat = nullptr;
 struct ei_device* g_pointerAbs = nullptr;
 struct ei_device* g_pointerRel = nullptr;
-struct ei_device* g_buttonDev = nullptr;
-struct ei_device* g_scrollDev = nullptr;
+struct ei_device* g_buttonOnlyDev = nullptr;
+struct ei_device* g_scrollOnlyDev = nullptr;
 struct ei_device* g_keyboard = nullptr;
 uint32_t g_sequence = 0;
 bool g_disconnected = false;
@@ -32,6 +36,8 @@ bool g_disconnected = false;
 bool g_hasLastPos = false;
 double g_lastNx = 0.5;
 double g_lastNy = 0.5;
+int g_moveLogCount = 0;
+int g_keyLogCount = 0;
 
 double clamp01(double v) {
   return std::max(0.0, std::min(1.0, v));
@@ -39,6 +45,42 @@ double clamp01(double v) {
 
 bool isEmulating(struct ei_device* dev) {
   return dev != nullptr && g_emulating.count(dev) > 0;
+}
+
+bool computeAbsBounds(struct ei_device* dev, double& minX, double& minY, double& width, double& height) {
+  if (!dev) return false;
+  size_t idx = 0;
+  bool found = false;
+  double maxX = 0.0;
+  double maxY = 0.0;
+  while (struct ei_region* region = ei_device_get_region(dev, idx++)) {
+    double rx = static_cast<double>(ei_region_get_x(region));
+    double ry = static_cast<double>(ei_region_get_y(region));
+    double rw = static_cast<double>(ei_region_get_width(region));
+    double rh = static_cast<double>(ei_region_get_height(region));
+    if (rw <= 0 || rh <= 0) continue;
+    if (!found) {
+      minX = rx;
+      minY = ry;
+      maxX = rx + rw;
+      maxY = ry + rh;
+      found = true;
+    } else {
+      minX = std::min(minX, rx);
+      minY = std::min(minY, ry);
+      maxX = std::max(maxX, rx + rw);
+      maxY = std::max(maxY, ry + rh);
+    }
+  }
+  if (!found) return false;
+  width = maxX - minX;
+  height = maxY - minY;
+  return width > 0 && height > 0;
+}
+
+bool useAbsPointer() {
+  double minX = 0, minY = 0, w = 0, h = 0;
+  return isEmulating(g_pointerAbs) && computeAbsBounds(g_pointerAbs, minX, minY, w, h);
 }
 
 struct PortalContext {
@@ -116,7 +158,7 @@ int connectPortalEis() {
   sd_bus_message* reply = nullptr;
   const char* reqPath = nullptr;
 
-  // 1. CreateSession (subscribe BEFORE calling to prevent missing fast responses)
+  // 1. CreateSession
   std::string createToken = "maia_create_" + pidSuffix;
   std::string sessToken = "maia_sess_" + pidSuffix;
   std::string predictedCreate = buildPredictedRequestPath(ctx.bus, createToken);
@@ -256,9 +298,7 @@ int connectPortalEis() {
   int dupFd = dup(eisFd);
   sd_bus_message_unref(reply);
 
-  // CRITICAL: Keep ctx.bus open for the entire lifetime of the helper!
-  // Closing the D-Bus connection immediately destroys the xdg-desktop-portal
-  // RemoteDesktop session and disconnects EIS.
+  // Keep ctx.bus open for the entire lifetime of the helper!
   g_bus = ctx.bus;
   std::cerr << "[wayland] Portal RemoteDesktop session active and connected to EIS\n";
   return dupFd;
@@ -269,6 +309,20 @@ void clearDeviceRef(struct ei_device*& slot, struct ei_device* target) {
     ei_device_unref(slot);
     slot = nullptr;
   }
+}
+
+std::string describeRegions(struct ei_device* dev) {
+  std::ostringstream oss;
+  size_t idx = 0;
+  int count = 0;
+  while (struct ei_region* r = ei_device_get_region(dev, idx++)) {
+    if (count > 0) oss << ", ";
+    oss << "(" << ei_region_get_x(r) << "," << ei_region_get_y(r)
+        << " " << ei_region_get_width(r) << "x" << ei_region_get_height(r)
+        << " s=" << ei_region_get_physical_scale(r) << ")";
+    count++;
+  }
+  return std::to_string(count) + (count ? " [" + oss.str() + "]" : "");
 }
 
 void pumpEiEvents() {
@@ -302,23 +356,29 @@ void pumpEiEvents() {
       }
       case EI_EVENT_DEVICE_ADDED: {
         struct ei_device* dev = ei_event_get_device(ev);
-        if (ei_device_has_capability(dev, EI_DEVICE_CAP_POINTER_ABSOLUTE)) {
+        bool hasAbs = ei_device_has_capability(dev, EI_DEVICE_CAP_POINTER_ABSOLUTE);
+        bool hasRel = ei_device_has_capability(dev, EI_DEVICE_CAP_POINTER);
+        bool hasBtn = ei_device_has_capability(dev, EI_DEVICE_CAP_BUTTON);
+        bool hasScr = ei_device_has_capability(dev, EI_DEVICE_CAP_SCROLL);
+        bool hasKbd = ei_device_has_capability(dev, EI_DEVICE_CAP_KEYBOARD);
+
+        if (hasAbs) {
           if (g_pointerAbs) ei_device_unref(g_pointerAbs);
           g_pointerAbs = ei_device_ref(dev);
         }
-        if (ei_device_has_capability(dev, EI_DEVICE_CAP_POINTER)) {
+        if (hasRel) {
           if (g_pointerRel) ei_device_unref(g_pointerRel);
           g_pointerRel = ei_device_ref(dev);
         }
-        if (ei_device_has_capability(dev, EI_DEVICE_CAP_BUTTON)) {
-          if (g_buttonDev) ei_device_unref(g_buttonDev);
-          g_buttonDev = ei_device_ref(dev);
+        if (hasBtn && !hasAbs && !hasRel) {
+          if (g_buttonOnlyDev) ei_device_unref(g_buttonOnlyDev);
+          g_buttonOnlyDev = ei_device_ref(dev);
         }
-        if (ei_device_has_capability(dev, EI_DEVICE_CAP_SCROLL)) {
-          if (g_scrollDev) ei_device_unref(g_scrollDev);
-          g_scrollDev = ei_device_ref(dev);
+        if (hasScr && !hasAbs && !hasRel) {
+          if (g_scrollOnlyDev) ei_device_unref(g_scrollOnlyDev);
+          g_scrollOnlyDev = ei_device_ref(dev);
         }
-        if (ei_device_has_capability(dev, EI_DEVICE_CAP_KEYBOARD)) {
+        if (hasKbd) {
           if (g_keyboard) ei_device_unref(g_keyboard);
           g_keyboard = ei_device_ref(dev);
         }
@@ -335,22 +395,27 @@ void pumpEiEvents() {
                     << " btn=" << ei_device_has_capability(dev, EI_DEVICE_CAP_BUTTON)
                     << " scr=" << ei_device_has_capability(dev, EI_DEVICE_CAP_SCROLL)
                     << " kbd=" << ei_device_has_capability(dev, EI_DEVICE_CAP_KEYBOARD)
+                    << " regions=" << describeRegions(dev)
                     << "\n";
         }
         break;
       }
       case EI_EVENT_DEVICE_PAUSED: {
         struct ei_device* dev = ei_event_get_device(ev);
+        const char* name = ei_device_get_name(dev);
+        std::cerr << "[wayland] Device paused: " << (name ? name : "unnamed") << "\n";
         g_emulating.erase(dev);
         break;
       }
       case EI_EVENT_DEVICE_REMOVED: {
         struct ei_device* dev = ei_event_get_device(ev);
+        const char* name = ei_device_get_name(dev);
+        std::cerr << "[wayland] Device removed: " << (name ? name : "unnamed") << "\n";
         g_emulating.erase(dev);
         clearDeviceRef(g_pointerAbs, dev);
         clearDeviceRef(g_pointerRel, dev);
-        clearDeviceRef(g_buttonDev, dev);
-        clearDeviceRef(g_scrollDev, dev);
+        clearDeviceRef(g_buttonOnlyDev, dev);
+        clearDeviceRef(g_scrollOnlyDev, dev);
         clearDeviceRef(g_keyboard, dev);
         break;
       }
@@ -373,10 +438,9 @@ void waitForEiDevices(int timeoutMs = 3000) {
     bool hasPointer = isEmulating(g_pointerAbs) || isEmulating(g_pointerRel);
     bool hasKeyboard = isEmulating(g_keyboard);
     if (hasPointer && hasKeyboard) {
-      if (isEmulating(g_pointerAbs)) break;
-      // Give compositor a brief window (150ms) to announce absolute pointer if relative came first
+      if (useAbsPointer()) break;
       if (readySince < 0) readySince = elapsed;
-      if (elapsed - readySince >= 150) break;
+      if (elapsed - readySince >= 200) break;
     }
     int r = poll(&pfd, 1, 50);
     if (r > 0) {
@@ -384,36 +448,33 @@ void waitForEiDevices(int timeoutMs = 3000) {
     }
     elapsed += 50;
   }
+  std::cerr << "[wayland] Ready: useAbs=" << useAbsPointer()
+            << " hasRel=" << isEmulating(g_pointerRel)
+            << " hasKbd=" << isEmulating(g_keyboard) << "\n";
 }
 
-bool computeAbsBounds(struct ei_device* dev, double& minX, double& minY, double& width, double& height) {
-  size_t idx = 0;
-  bool found = false;
-  double maxX = 0.0;
-  double maxY = 0.0;
-  while (struct ei_region* region = ei_device_get_region(dev, idx++)) {
-    double rx = static_cast<double>(ei_region_get_x(region));
-    double ry = static_cast<double>(ei_region_get_y(region));
-    double rw = static_cast<double>(ei_region_get_width(region));
-    double rh = static_cast<double>(ei_region_get_height(region));
-    if (rw <= 0 || rh <= 0) continue;
-    if (!found) {
-      minX = rx;
-      minY = ry;
-      maxX = rx + rw;
-      maxY = ry + rh;
-      found = true;
-    } else {
-      minX = std::min(minX, rx);
-      minY = std::min(minY, ry);
-      maxX = std::max(maxX, rx + rw);
-      maxY = std::max(maxY, ry + rh);
-    }
-  }
-  if (!found) return false;
-  width = maxX - minX;
-  height = maxY - minY;
-  return width > 0 && height > 0;
+struct ei_device* resolveActivePointer() {
+  if (useAbsPointer()) return g_pointerAbs;
+  if (isEmulating(g_pointerRel)) return g_pointerRel;
+  return nullptr;
+}
+
+struct ei_device* resolveButtonDevice() {
+  struct ei_device* ptr = resolveActivePointer();
+  if (ptr && ei_device_has_capability(ptr, EI_DEVICE_CAP_BUTTON)) return ptr;
+  if (isEmulating(g_buttonOnlyDev)) return g_buttonOnlyDev;
+  if (isEmulating(g_pointerAbs) && ei_device_has_capability(g_pointerAbs, EI_DEVICE_CAP_BUTTON)) return g_pointerAbs;
+  if (isEmulating(g_pointerRel) && ei_device_has_capability(g_pointerRel, EI_DEVICE_CAP_BUTTON)) return g_pointerRel;
+  return nullptr;
+}
+
+struct ei_device* resolveScrollDevice() {
+  struct ei_device* ptr = resolveActivePointer();
+  if (ptr && ei_device_has_capability(ptr, EI_DEVICE_CAP_SCROLL)) return ptr;
+  if (isEmulating(g_scrollOnlyDev)) return g_scrollOnlyDev;
+  if (isEmulating(g_pointerAbs) && ei_device_has_capability(g_pointerAbs, EI_DEVICE_CAP_SCROLL)) return g_pointerAbs;
+  if (isEmulating(g_pointerRel) && ei_device_has_capability(g_pointerRel, EI_DEVICE_CAP_SCROLL)) return g_pointerRel;
+  return nullptr;
 }
 
 void sendMouseMove(double nx, double ny) {
@@ -421,11 +482,25 @@ void sendMouseMove(double nx, double ny) {
   double cnx = clamp01(nx);
   double cny = clamp01(ny);
 
-  if (isEmulating(g_pointerAbs)) {
-    double minX = 0.0, minY = 0.0, w = 1920.0, h = 1080.0;
-    computeAbsBounds(g_pointerAbs, minX, minY, w, h);
+  double minX = 0.0, minY = 0.0, w = 0.0, h = 0.0;
+  if (isEmulating(g_pointerAbs) && computeAbsBounds(g_pointerAbs, minX, minY, w, h)) {
     double x = minX + cnx * w;
     double y = minY + cny * h;
+    // Keep coordinates strictly inside a valid compositor region
+    if (!ei_device_get_region_at(g_pointerAbs, x, y)) {
+      if (struct ei_region* r0 = ei_device_get_region(g_pointerAbs, 0)) {
+        double rx = static_cast<double>(ei_region_get_x(r0));
+        double ry = static_cast<double>(ei_region_get_y(r0));
+        double rw = static_cast<double>(ei_region_get_width(r0));
+        double rh = static_cast<double>(ei_region_get_height(r0));
+        x = std::max(rx, std::min(rx + rw - 1.0, x));
+        y = std::max(ry, std::min(ry + rh - 1.0, y));
+      }
+    }
+    if (g_moveLogCount < 5) {
+      std::cerr << "[wayland] move abs (" << cnx << "," << cny << ") -> (" << x << "," << y << ")\n";
+      g_moveLogCount++;
+    }
     ei_device_pointer_motion_absolute(g_pointerAbs, x, y);
     ei_device_frame(g_pointerAbs, ei_now(g_ei));
   } else if (isEmulating(g_pointerRel)) {
@@ -433,6 +508,10 @@ void sendMouseMove(double nx, double ny) {
       double dx = (cnx - g_lastNx) * 1920.0;
       double dy = (cny - g_lastNy) * 1080.0;
       if (dx != 0.0 || dy != 0.0) {
+        if (g_moveLogCount < 5) {
+          std::cerr << "[wayland] move rel delta=(" << dx << "," << dy << ")\n";
+          g_moveLogCount++;
+        }
         ei_device_pointer_motion(g_pointerRel, dx, dy);
         ei_device_frame(g_pointerRel, ei_now(g_ei));
       }
@@ -443,20 +522,6 @@ void sendMouseMove(double nx, double ny) {
   g_hasLastPos = true;
 }
 
-struct ei_device* resolveButtonDevice() {
-  if (isEmulating(g_buttonDev)) return g_buttonDev;
-  if (isEmulating(g_pointerAbs)) return g_pointerAbs;
-  if (isEmulating(g_pointerRel)) return g_pointerRel;
-  return nullptr;
-}
-
-struct ei_device* resolveScrollDevice() {
-  if (isEmulating(g_scrollDev)) return g_scrollDev;
-  if (isEmulating(g_pointerAbs)) return g_pointerAbs;
-  if (isEmulating(g_pointerRel)) return g_pointerRel;
-  return nullptr;
-}
-
 void sendMouseButton(int button, bool down, double nx, double ny) {
   sendMouseMove(nx, ny);
   struct ei_device* dev = resolveButtonDevice();
@@ -464,8 +529,12 @@ void sendMouseButton(int button, bool down, double nx, double ny) {
   uint32_t code = BTN_LEFT;
   if (button == 1) code = BTN_MIDDLE;
   else if (button == 2) code = BTN_RIGHT;
+  std::cerr << "[wayland] button " << code << " down=" << down
+            << " dev=" << (ei_device_get_name(dev) ? ei_device_get_name(dev) : "unnamed") << "\n";
   ei_device_button_button(dev, code, down);
   ei_device_frame(dev, ei_now(g_ei));
+  if (down) g_pressedButtons.insert(code);
+  else g_pressedButtons.erase(code);
 }
 
 void sendWheel(int dx, int dy) {
@@ -520,22 +589,56 @@ void sendKey(const std::string& code, bool down) {
   if (!isEmulating(g_keyboard)) return;
   uint32_t kc = mapDomCodeToEvdev(code);
   if (!kc) return;
+  if (g_keyLogCount < 5) {
+    std::cerr << "[wayland] key " << code << " (kc=" << kc << ") down=" << down << "\n";
+    g_keyLogCount++;
+  }
   ei_device_keyboard_key(g_keyboard, kc, down);
   ei_device_frame(g_keyboard, ei_now(g_ei));
   if (down) g_pressedKeys.insert(kc);
   else g_pressedKeys.erase(kc);
 }
 
-void releaseAllKeys() {
-  if (!isEmulating(g_keyboard) || g_pressedKeys.empty()) {
-    g_pressedKeys.clear();
-    return;
+void releaseAll() {
+  if (isEmulating(g_keyboard) && !g_pressedKeys.empty()) {
+    for (uint32_t kc : g_pressedKeys) {
+      ei_device_keyboard_key(g_keyboard, kc, false);
+    }
+    ei_device_frame(g_keyboard, ei_now(g_ei));
   }
-  for (uint32_t kc : g_pressedKeys) {
-    ei_device_keyboard_key(g_keyboard, kc, false);
-  }
-  ei_device_frame(g_keyboard, ei_now(g_ei));
   g_pressedKeys.clear();
+
+  struct ei_device* btnDev = resolveButtonDevice();
+  if (btnDev && !g_pressedButtons.empty()) {
+    for (uint32_t btn : g_pressedButtons) {
+      ei_device_button_button(btnDev, btn, false);
+    }
+    ei_device_frame(btnDev, ei_now(g_ei));
+  }
+  g_pressedButtons.clear();
+}
+
+void handleCommandLine(const std::string& line) {
+  std::istringstream iss(line);
+  char op = 0;
+  if (!(iss >> op)) return;
+  if (op == 'M') {
+    double nx = 0, ny = 0;
+    if (iss >> nx >> ny) sendMouseMove(nx, ny);
+  } else if (op == 'D' || op == 'U') {
+    int btn = 0;
+    double nx = 0, ny = 0;
+    if (iss >> btn >> nx >> ny) sendMouseButton(btn, op == 'D', nx, ny);
+  } else if (op == 'W') {
+    int dx = 0, dy = 0;
+    if (iss >> dx >> dy) sendWheel(dx, dy);
+  } else if (op == 'K') {
+    std::string code;
+    int down = 0;
+    if (iss >> code >> down) sendKey(code, down != 0);
+  } else if (op == 'R') {
+    releaseAll();
+  }
 }
 
 }  // namespace
@@ -561,40 +664,64 @@ int main() {
   }
   waitForEiDevices();
 
-  std::ios::sync_with_stdio(false);
-  std::string line;
-  while (!g_disconnected && std::getline(std::cin, line)) {
-    std::istringstream iss(line);
-    char op = 0;
-    if (!(iss >> op)) continue;
-    if (op == 'M') {
-      double nx = 0, ny = 0;
-      if (iss >> nx >> ny) sendMouseMove(nx, ny);
-    } else if (op == 'D' || op == 'U') {
-      int btn = 0;
-      double nx = 0, ny = 0;
-      if (iss >> btn >> nx >> ny) sendMouseButton(btn, op == 'D', nx, ny);
-    } else if (op == 'W') {
-      int dx = 0, dy = 0;
-      if (iss >> dx >> dy) sendWheel(dx, dy);
-    } else if (op == 'K') {
-      std::string code;
-      int down = 0;
-      if (iss >> code >> down) sendKey(code, down != 0);
-    } else if (op == 'R') {
-      releaseAllKeys();
+  int stdinFlags = fcntl(STDIN_FILENO, F_GETFL, 0);
+  if (stdinFlags >= 0) {
+    fcntl(STDIN_FILENO, F_SETFL, stdinFlags | O_NONBLOCK);
+  }
+
+  std::string buffer;
+  char chunk[4096];
+  bool stdinOpen = true;
+
+  while (!g_disconnected && stdinOpen) {
+    std::vector<struct pollfd> pfds;
+    pfds.push_back({STDIN_FILENO, POLLIN, 0});
+    int eiFd = ei_get_fd(g_ei);
+    if (eiFd >= 0) pfds.push_back({eiFd, POLLIN, 0});
+    int busFd = g_bus ? sd_bus_get_fd(g_bus) : -1;
+    if (busFd >= 0) pfds.push_back({busFd, POLLIN, 0});
+
+    int r = poll(pfds.data(), pfds.size(), 100);
+    if (r < 0) {
+      if (errno == EINTR) continue;
+      break;
+    }
+
+    pumpEiEvents();
+
+    if (pfds[0].revents & (POLLIN | POLLHUP | POLLERR)) {
+      while (true) {
+        ssize_t n = read(STDIN_FILENO, chunk, sizeof(chunk));
+        if (n > 0) {
+          buffer.append(chunk, static_cast<size_t>(n));
+          size_t pos = 0;
+          while ((pos = buffer.find('\n')) != std::string::npos) {
+            std::string line = buffer.substr(0, pos);
+            buffer.erase(0, pos + 1);
+            handleCommandLine(line);
+          }
+        } else if (n == 0) {
+          stdinOpen = false;
+          break;
+        } else {
+          if (errno == EAGAIN || errno == EWOULDBLOCK) break;
+          if (errno == EINTR) continue;
+          stdinOpen = false;
+          break;
+        }
+      }
     }
   }
 
-  releaseAllKeys();
+  releaseAll();
   for (struct ei_device* dev : g_emulating) {
     ei_device_stop_emulating(dev);
   }
   g_emulating.clear();
   if (g_pointerAbs) ei_device_unref(g_pointerAbs);
   if (g_pointerRel) ei_device_unref(g_pointerRel);
-  if (g_buttonDev) ei_device_unref(g_buttonDev);
-  if (g_scrollDev) ei_device_unref(g_scrollDev);
+  if (g_buttonOnlyDev) ei_device_unref(g_buttonOnlyDev);
+  if (g_scrollOnlyDev) ei_device_unref(g_scrollOnlyDev);
   if (g_keyboard) ei_device_unref(g_keyboard);
   if (g_seat) ei_seat_unref(g_seat);
   if (g_ei) ei_unref(g_ei);
