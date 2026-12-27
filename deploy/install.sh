@@ -54,7 +54,8 @@ chown root:maia "${ETC_DIR}/remote.env"
 ln -sfn "${RELEASE_DIR}" "${INSTALL_ROOT}/current"
 install -m 0644 "${SCRIPT_DIR}/maia-remote.service" /etc/systemd/system/maia-remote.service
 systemctl daemon-reload
-systemctl enable --now maia-remote
+systemctl enable maia-remote
+systemctl restart maia-remote
 
 echo "Maia Remote installed at ${RELEASE_DIR} and running on http://${HOST}:${PORT}${BASE_PATH}"
 echo "Health check: curl -fsS http://${HOST}:${PORT}${BASE_PATH}health"

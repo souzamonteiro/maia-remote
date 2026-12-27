@@ -4,53 +4,212 @@ Cross-platform, lightweight remote desktop access built on WebRTC, reusing the s
 
 - [Technical & Commercial Proposal](docs/Proposal.md)
 - [WebSocket & DataChannel Protocol](docs/PROTOCOL.md)
+- [Prebuilt Native Helpers & Launchers (`bin/`)](bin/README.md)
+- [Native Input Helpers Source (`native/`)](native/README.md)
+- [Server Deployment Guide (systemd, Nginx, Docker, TURN)](deploy/README.md)
 - [Roadmap & TODO](ROADMAP.md)
-- [Deployment Guide (Nginx, Maia Edge, Docker, TURN)](deploy/README.md)
 
-## Architecture
+---
 
-- **`server/`** — Node.js 22+ WebSocket signaling server, 9-digit Maia Address registry, Ed25519 challenge-response verification, session authorization, rate limiting, JSONL audit logs, webhooks, and `/admin/status`.
-- **`client/`** — Shared HTML/CSS/JS interface and WebRTC P2P + DataChannel client (`EN`/`PT`/`ES` i18n, live `getStats()` telemetry, quality presets, clipboard/file transfer, touch gestures, and virtual keyboard for **Maia Remote Web** & **Mobile**).
-- **`desktop/`** — Electron cross-platform desktop app (**Windows**, **macOS**, **Linux**) with `desktopCapturer`, multi-monitor selection, persistent Ed25519 identity, opt-in trusted devices, local audit log, and system tray.
-- **`bin/`** — Prebuilt native input helpers and 1-click launchers (`maia-remote.sh`, `maia-remote.bat`, `maia-remote.ps1`) tracked in Git so client machines can download and run **without compiling anything**.
-- **`native/`** — C++17 source code for the OS-level input injection helpers (`SendInput` on Windows, `CGEvent` on macOS, `XTest` on Linux X11, and `xdg-desktop-portal` + `libei` on Linux Wayland).
-- **`deploy/`** — `systemd`, Nginx reverse proxy, Maia Edge subpath routing, Docker Compose, and `coturn` templates.
+## How Maia Remote Works
 
-## Quick Start — Client Machines (Download & Run, No Compilation)
+Maia Remote has three parts:
 
-Prebuilt native helpers and launchers live in [`bin/`](bin/README.md) and are committed to Git:
+| Component | Location | Purpose |
+| :--- | :--- | :--- |
+| **Signaling Server** | `server/` | Node.js 22+ HTTP + WebSocket server. Assigns 9-digit Maia Addresses, verifies Ed25519 device identities, handles session approval, and serves the Web Controller UI. |
+| **Desktop App** | `desktop/` + `bin/` | Electron application (Linux, Windows, macOS). Required on any computer that wants to **be controlled** (shares screen + injects remote mouse/keyboard events via native helpers). Can also act as a controller. |
+| **Web Controller** | `client/` | Browser UI served directly by the signaling server. Allows a technician to **control** a remote desktop from any browser or mobile device with zero installation. |
 
-- **Linux & macOS:**
-  ```bash
-  ./bin/maia-remote.sh wss://your-server.example.com/ws
+---
+
+## 1. Installing on Client Machines (End Users)
+
+Client machines **do not need to compile anything**. Prebuilt native input helpers for Linux (X11 + Wayland), Windows (`.exe` + `.ps1` fallback), and macOS (Universal binary + `.jxa` fallback) are tracked directly in [`bin/`](bin/README.md).
+
+### Prerequisites
+
+- If running via the `.deb` / `.AppImage` / `.exe` / `.dmg` standalone installer: **no Node.js required**.
+- If running directly from the repository (`./bin/maia-remote.sh` or `bin\maia-remote.bat`): **Node.js 22+**.
+
+### Linux
+
+#### Option A — Standalone Package (`.deb` or `.AppImage`)
+
+1. Download the `.deb` or `.AppImage` from [GitHub Releases](https://github.com/souzamonteiro/maia-remote/releases) (or build locally in [Section 3](#3-building-from-source-maintainers--developers)).
+2. Install the `.deb` on Ubuntu/Debian:
+   ```bash
+   sudo apt install --reinstall ./maia-remote-desktop_*_amd64.deb
+   ```
+   Or run the `.AppImage` directly:
+   ```bash
+   chmod +x "Maia Remote-"*.AppImage
+   ./"Maia Remote-"*.AppImage
+   ```
+3. Launch **Maia Remote** from your application menu, or from a terminal pointing to your signaling server:
+   ```bash
+   maia-remote-desktop --server=wss://your-server.example.com/ws
+   ```
+
+#### Option B — Run Directly from the Repository (No C++ Compilation)
+
+```bash
+git clone https://github.com/souzamonteiro/maia-remote.git
+cd maia-remote
+./bin/maia-remote.sh wss://your-server.example.com/ws
+```
+
+> **Wayland note:** Both `maia-input-helper-x11` and `maia-input-helper-wayland` are included in `bin/linux/`. On Wayland sessions (such as Ubuntu 24.04 GNOME), the desktop environment will ask you once to approve remote input via the `xdg-desktop-portal` RemoteDesktop dialog.
+
+### Windows
+
+Double-click `bin\maia-remote.bat`, or run from PowerShell / Command Prompt:
+
+```powershell
+.\bin\maia-remote.bat wss://your-server.example.com/ws
+```
+
+The launcher uses `bin\win32\maia-input-helper.exe` when present and automatically falls back to the zero-compile Win32 `SendInput` helper (`bin\win32\maia-input-helper.ps1`).
+
+### macOS
+
+```bash
+./bin/maia-remote.sh wss://your-server.example.com/ws
+```
+
+Enable **Screen Recording** and **Accessibility** permissions in **System Settings → Privacy & Security** so remote viewing and mouse/keyboard control work.
+
+### Pre-Configuring a Default Server URL (1-Click Launch)
+
+To avoid typing the server URL every time:
+
+- **Repository launchers (`bin/maia-remote.sh` / `bin/maia-remote.bat`):** copy `bin/server.conf.example` to `bin/server.conf` and set:
+  ```dotenv
+  MAIA_REMOTE_SERVER=wss://your-server.example.com/ws
   ```
-- **Windows:** double-click `bin\maia-remote.bat` or run:
-  ```powershell
-  .\bin\maia-remote.bat wss://your-server.example.com/ws
-  ```
+- **Installed desktop app (`.deb` / `.AppImage`):** create `~/.config/maia-remote-desktop/server.conf` with the same `MAIA_REMOTE_SERVER=...` line, or launch with `--server=wss://...`.
 
-> **Tip:** copy `bin/server.conf.example` to `bin/server.conf` with your signaling URL so users can launch with a single click and zero arguments.
+### Web Controller (Browser-Only)
 
-## Quick Start — Signaling Server + Web Controller
+Open your signaling server URL in any modern browser (default local URL: `http://127.0.0.1:3091/`). Enter the remote computer's 9-digit Maia Address and click **Connect**. Deep-links such as `/?connect=482719305&name=Support` are supported.
 
-Requires **Node.js 22+**.
+---
+
+## 2. Installing the Signaling Server
+
+Requires **Node.js 22+** (`node -v`).
+
+### Quick Local Run (Development / LAN Testing)
+
+```bash
+cp .env.example .env
+npm --prefix server install
+npm --prefix server test
+npm --prefix server start
+```
+
+Or in one command:
 
 ```bash
 ./bin/maia-remote.sh --server
-# or: make configure && make install-deps && make test && make server-start
 ```
 
-Open `http://127.0.0.1:3091/` in your browser for **Maia Remote Web** (controller mode). Supports deep-links such as `/?connect=482719305&name=Support`.
-
-## Packaging Standalone Installers (Optional)
-
-Prebuilt single-file installers (`AppImage`/`deb` for Linux, `portable`/`nsis` `.exe` for Windows, `dmg`/`zip` for macOS) are built automatically by `.github/workflows/release.yml`, or locally via:
+Then open `http://127.0.0.1:3091/` in your browser or check health with:
 
 ```bash
-cd desktop
-npm install
-npm run build
+curl -fsS http://127.0.0.1:3091/health
 ```
+
+### Production Installation or Reinstallation on Ubuntu / Debian (`systemd`)
+
+Run the bundled installer script from the repository root:
+
+```bash
+sudo bash deploy/install.sh --host 127.0.0.1 --port 3091 --base-path /
+```
+
+What `deploy/install.sh` does:
+1. Creates the `maia` system user if it does not exist.
+2. Copies `server/` and `client/` into a timestamped directory under `/opt/maia-remote/releases/`.
+3. Installs production npm dependencies (`npm ci --omit=dev`).
+4. Creates `/etc/maia-remote/remote.env` on first install (and **preserves your existing `/etc/maia-remote/remote.env` on reinstalls**).
+5. Updates `/opt/maia-remote/current`, installs `/etc/systemd/system/maia-remote.service`, enables it at boot, and restarts the service.
+
+Verify the running service:
+
+```bash
+systemctl status maia-remote --no-pager
+curl -fsS http://127.0.0.1:3091/health
+journalctl -u maia-remote -n 50 --no-pager
+```
+
+For Nginx reverse proxy, Let's Encrypt HTTPS, subpath routing (`/maia-remote/`), Docker Compose, and `coturn` TURN relay setup, see [`deploy/README.md`](deploy/README.md).
+
+---
+
+## 3. Building from Source (Maintainers & Developers)
+
+### Step 1 — Install Build Dependencies (Ubuntu / Debian)
+
+```bash
+sudo apt-get update
+sudo apt-get install -y g++ libx11-dev libxtst-dev libei-dev libsystemd-dev
+```
+
+*(Optional, to cross-compile the Windows `.exe` input helper on Linux: `sudo apt-get install -y mingw-w64`.)*
+
+### Step 2 — Compile Native Input Helpers (`bin/`)
+
+```bash
+# Linux X11 + Wayland helpers -> bin/linux/
+make native-linux
+
+# macOS (on macOS with Xcode Command Line Tools) -> bin/darwin/
+make native-macos
+
+# Windows (cross-compile on Linux with mingw-w64) -> bin/win32/
+make native-win
+```
+
+### Step 3 — Run Server Tests
+
+```bash
+npm --prefix server install
+npm --prefix server test
+```
+
+### Step 4 — Build Desktop Installers (`.deb` and `.AppImage`)
+
+```bash
+npm --prefix desktop install
+npm --prefix desktop run build:linux
+```
+
+The generated installers are written to `desktop/dist/`:
+- `desktop/dist/maia-remote-desktop_0.1.0_amd64.deb`
+- `desktop/dist/Maia Remote-0.1.0.AppImage`
+
+To install or reinstall the freshly built `.deb` on this machine:
+
+```bash
+sudo apt install --reinstall ./desktop/dist/maia-remote-desktop_0.1.0_amd64.deb
+```
+
+Multi-OS installers (Linux, Windows, macOS) are also built automatically by `.github/workflows/release.yml` when pushing a version tag (`v*`), and native helpers are rebuilt by `.github/workflows/build-native-bin.yml`.
+
+---
+
+## Troubleshooting
+
+- **Server connects, screen shares, but mouse/keyboard do not respond on Linux:**
+  - Verify `bin/linux/maia-input-helper-x11` and `bin/linux/maia-input-helper-wayland` are executable (`chmod +x bin/linux/*`).
+  - On Wayland, confirm you accepted the OS RemoteDesktop permission prompt.
+- **Desktop app connects to `127.0.0.1:3091` instead of your remote server:**
+  - Pass `--server=wss://your-server.example.com/ws`, set `MAIA_REMOTE_SERVER`, or configure `bin/server.conf` / `~/.config/maia-remote-desktop/server.conf`.
+- **WebRTC fails across corporate networks / strict NATs:**
+  - Configure a `coturn` TURN server and set `ICE_SERVERS` in `/etc/maia-remote/remote.env` (see [`deploy/README.md`](deploy/README.md)).
+
+---
 
 ## License
 

@@ -39,6 +39,37 @@ function getPermissionWarning() {
   return null;
 }
 
+function resolveServerUrl() {
+  if (process.env.MAIA_REMOTE_SERVER) return process.env.MAIA_REMOTE_SERVER;
+  for (let i = 1; i < process.argv.length; i += 1) {
+    const arg = process.argv[i];
+    if (arg.startsWith('--server=')) return arg.slice('--server='.length).trim();
+    if (arg === '--server' && process.argv[i + 1]) return process.argv[i + 1].trim();
+  }
+  const candidates = [
+    path.join(app.getPath('userData'), 'server.conf'),
+    path.join(process.resourcesPath || '', 'server.conf'),
+    path.join(__dirname, '..', '..', 'bin', 'server.conf'),
+  ];
+  for (const confPath of candidates) {
+    try {
+      if (!fs.existsSync(confPath)) continue;
+      const lines = fs.readFileSync(confPath, 'utf8').split(/\r?\n/);
+      for (const raw of lines) {
+        const line = raw.trim();
+        if (!line || line.startsWith('#') || !line.includes('=')) continue;
+        const idx = line.indexOf('=');
+        const key = line.slice(0, idx).trim();
+        const val = line.slice(idx + 1).trim().replace(/^["']|["']$/g, '');
+        if (key === 'MAIA_REMOTE_SERVER' && val) return val;
+      }
+    } catch {
+      // Ignore unreadable config file
+    }
+  }
+  return null;
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1120,
@@ -54,7 +85,7 @@ function createWindow() {
     },
   });
 
-  const serverUrl = process.env.MAIA_REMOTE_SERVER;
+  const serverUrl = resolveServerUrl();
   const indexPath = resolveClientIndex();
   mainWindow.loadFile(indexPath, serverUrl ? { query: { server: serverUrl } } : undefined);
 

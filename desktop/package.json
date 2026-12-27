@@ -3,6 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "description": "Maia Remote cross-platform desktop application (Windows, macOS, Linux)",
+  "author": "Maia Platform <contato@maiaplatform.org>",
+  "homepage": "https://github.com/souzamonteiro/maia-remote",
   "main": "src/main.js",
   "scripts": {
     "start": "node scripts/start.js",
@@ -28,25 +30,39 @@
       {
         "from": "../client",
         "to": "client"
-      },
-      {
-        "from": "../bin/${os}",
-        "to": "native"
       }
     ],
     "mac": {
       "category": "public.app-category.utilities",
       "target": ["dmg", "zip"],
+      "extraResources": [
+        {
+          "from": "../bin/darwin",
+          "to": "native"
+        }
+      ],
       "extendInfo": {
         "NSScreenCaptureUsageDescription": "Maia Remote needs screen recording permission to share your desktop during authorized remote support sessions."
       }
     },
     "win": {
-      "target": ["nsis", "portable"]
+      "target": ["nsis", "portable"],
+      "extraResources": [
+        {
+          "from": "../bin/win32",
+          "to": "native"
+        }
+      ]
     },
     "linux": {
       "category": "Utility",
-      "target": ["AppImage", "deb"]
+      "target": ["AppImage", "deb"],
+      "extraResources": [
+        {
+          "from": "../bin/linux",
+          "to": "native"
+        }
+      ]
     }
   }
 }
