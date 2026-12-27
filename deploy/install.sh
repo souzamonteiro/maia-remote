@@ -13,9 +13,15 @@ ETC_DIR="/etc/maia-remote"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --base-path) BASE_PATH="$2"; shift 2 ;;
-    --port) PORT="$2"; shift 2 ;;
-    --host) HOST="$2"; shift 2 ;;
+    --base-path)
+      [[ $# -ge 2 ]] || { echo "Missing value for --base-path (e.g. / or /maia-remote/)" >&2; exit 1; }
+      BASE_PATH="$2"; shift 2 ;;
+    --port)
+      [[ $# -ge 2 ]] || { echo "Missing value for --port" >&2; exit 1; }
+      PORT="$2"; shift 2 ;;
+    --host)
+      [[ $# -ge 2 ]] || { echo "Missing value for --host" >&2; exit 1; }
+      HOST="$2"; shift 2 ;;
     *) echo "Unknown argument: $1" >&2; exit 1 ;;
   esac
 done

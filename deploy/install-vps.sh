@@ -15,9 +15,15 @@ DRY_RUN=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --domain) DOMAIN="$2"; shift 2 ;;
-    --upstream) UPSTREAM="$2"; shift 2 ;;
-    --email) EMAIL="$2"; shift 2 ;;
+    --domain)
+      [[ $# -ge 2 ]] || { echo "Missing value for --domain" >&2; exit 1; }
+      DOMAIN="$2"; shift 2 ;;
+    --upstream)
+      [[ $# -ge 2 ]] || { echo "Missing value for --upstream" >&2; exit 1; }
+      UPSTREAM="$2"; shift 2 ;;
+    --email)
+      [[ $# -ge 2 ]] || { echo "Missing value for --email" >&2; exit 1; }
+      EMAIL="$2"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
     *) echo "Unknown argument: $1" >&2; exit 1 ;;
   esac

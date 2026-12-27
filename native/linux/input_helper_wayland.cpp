@@ -1,5 +1,6 @@
 #include <libei-1.0/libei.h>
 #include <linux/input-event-codes.h>
+#include <poll.h>
 #include <systemd/sd-bus.h>
 #include <unistd.h>
 
@@ -214,6 +215,22 @@ void pumpEiEvents() {
   }
 }
 
+void waitForEiDevices(int timeoutMs = 1500) {
+  if (!g_ei) return;
+  int fd = ei_get_fd(g_ei);
+  if (fd < 0) return;
+  struct pollfd pfd{fd, POLLIN, 0};
+  int elapsed = 0;
+  while (elapsed < timeoutMs && (!g_pointerAbs || !g_keyboard)) {
+    pumpEiEvents();
+    if (g_pointerAbs && g_keyboard) break;
+    int r = poll(&pfd, 1, 50);
+    if (r > 0) {
+      pumpEiEvents();
+    }
+    elapsed += 50;
+  }
+}
 void sendMouseMove(double nx, double ny) {
   pumpEiEvents();
   if (!g_pointerAbs) return;
@@ -318,7 +335,7 @@ int main() {
     std::cerr << "Failed to initialize libei sender backend\n";
     return 1;
   }
-  pumpEiEvents();
+  waitForEiDevices();
 
   std::ios::sync_with_stdio(false);
   std::string line;
