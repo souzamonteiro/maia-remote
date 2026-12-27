@@ -20,7 +20,16 @@ let tray = null;
 let inputBridge = null;
 let localAudit = null;
 let trustedPeers = null;
+const { waitForAccessibility } = require('./mac-accessibility');
 let sessionActive = false;
+let cancelPermissionCheck = null;
+
+function stopControl() {
+  cancelPermissionCheck?.();
+  cancelPermissionCheck = null;
+  sessionActive = false;
+  inputBridge?.dispose();
+}
 
 function resolveClientIndex() {
   const packaged = path.join(process.resourcesPath || '', 'client', 'index.html');
@@ -76,7 +85,7 @@ function resolveServerUrl() {
       // Ignore unreadable config file
     }
   }
-  return null;
+  return app.isPackaged ? 'wss://remote.maiaplatform.org/ws' : null;
 }
 
 function createWindow() {
@@ -86,6 +95,7 @@ function createWindow() {
     minWidth: 800,
     minHeight: 560,
     title: 'Maia Remote',
+    icon: path.join(path.dirname(resolveClientIndex()), 'images', 'window.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -98,20 +108,16 @@ function createWindow() {
   const indexPath = resolveClientIndex();
   mainWindow.loadFile(indexPath, serverUrl ? { query: { server: serverUrl } } : undefined);
 
+  mainWindow.webContents.on('render-process-gone', stopControl);
   mainWindow.on('closed', () => {
-    sessionActive = false;
-    inputBridge?.dispose();
+    stopControl();
     mainWindow = null;
   });
 }
 
 function createTray() {
-  // 16x16 blue-dot PNG icon encoded as data URL (zero external asset dependency)
-  const iconDataUrl =
-    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAWUlEQVR4nGNgGAWjgP6A' +
-    'kYGB4T8DA8N/BgYGBhAJxkBiMBuI/yNJMzEwMDD+h5nAhCYOU8OIJg4zgQnMHGYCE5g5zAQmMHOYCUxg5jATmMDM' +
-    'YSYwgZkDAGl1Cw9i89t8AAAAAElFTkSuQmCC';
-  const icon = nativeImage.createFromDataURL(iconDataUrl);
+  const icon = nativeImage.createFromPath(path.join(path.dirname(resolveClientIndex()), 'images', 'tray.png'))
+    .resize({ width: process.platform === 'darwin' ? 18 : 24 });
   tray = new Tray(icon);
   tray.setToolTip('Maia Remote');
   const menu = Menu.buildFromTemplate([
@@ -200,12 +206,22 @@ app.whenReady().then(() => {
     inputBridge?.releaseAllKeys();
   });
 
-  ipcMain.on('maia:set-session-active', (_event, active) => {
-    sessionActive = Boolean(active);
-    if (sessionActive) {
-      inputBridge?.ensureStarted();
-    } else {
-      inputBridge?.dispose();
+  ipcMain.on('maia:set-session-active', (event, active) => {
+    if (event.sender !== mainWindow?.webContents) return;
+    stopControl();
+    if (!active) return;
+    const start = () => {
+      cancelPermissionCheck = null;
+      sessionActive = Boolean(inputBridge?.ensureStarted());
+    };
+    if (process.platform !== 'darwin') return start();
+    cancelPermissionCheck = waitForAccessibility(systemPreferences, () => {
+      start();
+      event.sender.send('maia:accessibility-pending', false);
+    });
+    if (cancelPermissionCheck) {
+      console.warn('[Maia Remote] Waiting for macOS Accessibility permission');
+      event.sender.send('maia:accessibility-pending', true);
     }
   });
 
@@ -234,6 +250,4 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
-app.on('before-quit', () => {
-  inputBridge?.dispose();
-});
+app.on('before-quit', stopControl);

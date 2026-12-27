@@ -10,7 +10,7 @@
     "start": "node scripts/start.js",
     "build": "electron-builder",
     "build:linux": "electron-builder --linux",
-    "build:mac": "electron-builder --mac",
+    "build:mac": "electron-builder --mac --x64 --arm64",
     "build:win": "electron-builder --win"
   },
   "devDependencies": {
@@ -34,6 +34,7 @@
     ],
     "mac": {
       "category": "public.app-category.utilities",
+      "icon": "build/icon.icns",
       "target": ["dmg", "zip"],
       "extraResources": [
         {
@@ -45,7 +46,28 @@
         "NSScreenCaptureUsageDescription": "Maia Remote needs screen recording permission to share your desktop during authorized remote support sessions."
       }
     },
+    "dmg": {
+      "background": "build/dmg-background.png",
+      "window": { "width": 600, "height": 360 },
+      "iconSize": 112,
+      "contents": [
+        { "x": 145, "y": 166, "type": "file" },
+        { "x": 455, "y": 166, "type": "link", "path": "/Applications" }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Maia Remote",
+      "uninstallDisplayName": "Maia Remote",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico"
+    },
     "win": {
+      "icon": "build/icon.ico",
       "target": ["nsis", "portable"],
       "extraResources": [
         {
@@ -55,7 +77,9 @@
       ]
     },
     "linux": {
-      "category": "Utility",
+      "category": "Network;RemoteAccess",
+      "icon": "build/icons",
+      "desktop": { "StartupNotify": "true", "Keywords": "Maia;Remote;Desktop;Suporte;" },
       "target": ["AppImage", "deb"],
       "extraResources": [
         {

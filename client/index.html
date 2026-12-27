@@ -4,13 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Maia Remote</title>
+  <link rel="icon" href="images/maia-remote.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
-        <span class="brand-dot" id="connectionDot"></span>
+        <span class="brand-icon"><img src="images/maia-remote.svg" width="44" height="44" alt="" /><span class="brand-dot" id="connectionDot"></span></span>
         <div>
           <h1>Maia Remote</h1>
           <p class="subtitle" data-i18n="subtitle">Remote access made simple.</p>
@@ -137,6 +138,7 @@
           <div class="host-overlay-card">
             <h3>Remote Session Active</h3>
             <p id="hostActivePeer">A technician is currently viewing your screen.</p>
+            <p id="accessibilityPending" role="status" hidden data-i18n="accessibilityPending"></p>
             <button class="btn btn-danger" id="hostDisconnectBtn" type="button">Disconnect Immediately</button>
           </div>
         </div>

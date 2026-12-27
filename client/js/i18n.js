@@ -1,5 +1,6 @@
 const CATALOG = {
   en: {
+    accessibilityPending: 'To allow mouse and keyboard control, enable the app named by macOS in System Settings → Privacy & Security → Accessibility.',
     subtitle: 'Remote access made simple.',
     yourAddress: 'Your Maia Address',
     copy: 'Copy',
@@ -29,6 +30,7 @@ const CATALOG = {
     acceptBtn: 'Accept',
   },
   pt: {
+    accessibilityPending: 'Para liberar mouse e teclado, autorize o aplicativo indicado pelo macOS em Ajustes do Sistema → Privacidade e Segurança → Acessibilidade.',
     subtitle: 'Acesso remoto simples e seguro.',
     yourAddress: 'Seu endereço Maia',
     copy: 'Copiar',
@@ -58,6 +60,7 @@ const CATALOG = {
     acceptBtn: 'Aceitar',
   },
   es: {
+    accessibilityPending: 'Para permitir el control del ratón y teclado, activa la aplicación indicada por macOS en Ajustes del Sistema → Privacidad y seguridad → Accesibilidad.',
     subtitle: 'Acceso remoto simple y seguro.',
     yourAddress: 'Tu dirección Maia',
     copy: 'Copiar',

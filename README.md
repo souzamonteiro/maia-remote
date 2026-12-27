@@ -65,6 +65,8 @@ The launcher uses the checkout's `desktop/`, `client/` and `bin/linux/` files. R
 
 ### Windows
 
+Run **Maia Remote Setup** to install the application with a Start menu entry and a desktop shortcut. Remove it from **Settings → Apps → Installed apps**. The separate portable executable does not install shortcuts.
+
 Double-click `bin\maia-remote.bat`, or run from PowerShell / Command Prompt:
 
 ```powershell
@@ -75,6 +77,12 @@ The launcher uses `bin\win32\maia-input-helper.exe` when present and automatical
 
 ### macOS
 
+Open the DMG for your Mac (Intel or Apple Silicon), drag **Maia Remote** to **Applications**, eject the disk image, and launch the installed app. Local builds may be unsigned. Verify the source and signature before granting screen or control access.
+
+To build a local **Maia Remote.app**, quit any running development instance and double-click `bin/maia-remote-macos.command` in Finder. This requires Node.js 22+ with npm. It builds for the current architecture, bundles the public Maia server URL, and opens the app. For subsequent launches, open the app under `desktop/dist/local-mac/mac*/` directly. To use a different server, pass its WebSocket URL as the first argument to the command. An existing user profile server configuration takes precedence over the bundled default.
+
+For development, launch Electron directly from the repository. When using an integrated terminal, check the application named in the macOS permission dialog before granting access.
+
 ```bash
 ./bin/maia-remote.sh wss://your-server.example.com/ws
 ```
@@ -82,6 +90,11 @@ The launcher uses `bin\win32\maia-input-helper.exe` when present and automatical
 Enable **Screen Recording** and **Accessibility** permissions in **System Settings → Privacy & Security** so remote viewing and mouse/keyboard control work.
 
 ### Pre-Configuring a Default Server URL (1-Click Launch)
+
+Packaged apps connect to `wss://remote.maiaplatform.org/ws` by default. For self-hosted deployments, set the server override before first launch. The Linux Debian package installs the launcher in the applications menu.
+
+To regenerate the platform icons from `client/images/maia-remote.svg` on Linux x64, install Inkscape and ImageMagick, run `npm --prefix desktop ci`, then `bash desktop/scripts/icons.sh`.
+
 
 To avoid typing the server URL every time:
 

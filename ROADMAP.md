@@ -20,12 +20,13 @@ This document tracks implementation progress against [docs/Proposal.md](docs/Pro
   - [x] macOS (`native/macos/input_helper.cpp` — CoreGraphics `CGEvent`)
   - [x] Linux X11 (`native/linux/input_helper_x11.cpp` — `XTest`)
   - [x] Linux Wayland (`native/linux/input_helper_wayland.cpp` — `xdg-desktop-portal` + `libei`)
-- [x] Automated server unit & integration tests (`npm --prefix server test` — 5/5 passing)
+- [x] Automated server unit & integration tests (`npm --prefix server test`)
 - [x] GitHub Actions CI workflow for server tests and native builds (`.github/workflows/ci.yml`)
 
 ### Remaining in Phase 1
 - [x] Compile `maia-input-helper-x11` and `maia-input-helper-wayland` on Linux (`make native-linux`)
-- [ ] Run end-to-end (E2E) local session test between Electron host and Web/Electron controller (video + mouse + keyboard)
+- [x] Validate screen sharing and remote control in both directions between Linux and macOS and from a web controller to Linux (manual testing, December 2026)
+- [ ] Verify that the host retains its display when switching KVM inputs
 - [ ] Verify multi-monitor coordinate mapping across different screen resolutions and DPI scaling
 
 ---
@@ -36,7 +37,7 @@ This document tracks implementation progress against [docs/Proposal.md](docs/Pro
 - [x] Systemd service & on-premise/VPS installer compatible with Maia Edge (`deploy/install.sh`, `deploy/maia-remote.service`)
 - [x] Docker/Compose & `coturn` TURN server templates (`deploy/Dockerfile`, `deploy/docker-compose.yml`, `deploy/turnserver.conf.example`)
 - [x] Recent Connections history in controller UI (`localStorage` quick-select chips)
-- [ ] Deploy signaling server behind Nginx with TLS (`https://` / `wss://`) on VPS and/or Maia Edge node
+- [x] Deploy public signaling with TLS at `wss://remote.maiaplatform.org/ws`
 - [ ] Provision and configure a TURN server (`coturn`) in `.env` (`ICE_SERVERS`) for strict NAT/firewall traversal
 - [ ] Validate P2P direct connection vs. TURN relay fallback (`ICE_TRANSPORT_POLICY=relay`) over the Internet
 
@@ -45,8 +46,9 @@ This document tracks implementation progress against [docs/Proposal.md](docs/Pro
 ## Phase 3 — Cross-Platform Packaging & Distribution
 
 - [x] Multi-OS installer release workflow for Linux (`AppImage`/`deb`), macOS (`dmg`/`zip`), and Windows (`nsis`/`portable`) in `.github/workflows/release.yml`
-- [ ] Run CI or local builds for macOS (`dmg`/`zip`), Windows (`nsis`/`portable`), and Linux (`AppImage`/`deb`)
-- [ ] Test macOS Screen Recording and Accessibility permission prompts end-to-end
+- [x] Build Linux installers (`AppImage` and `deb`)
+- [ ] Build macOS (`dmg`/`zip`) and Windows (`nsis`/`portable`) installers
+- [ ] Test macOS Screen Recording and Accessibility permission prompts in the standalone Maia Remote.app launched from Finder
 - [ ] Test Windows UAC/elevated window behavior and keyboard mapping (including international/ABNT2 layouts)
 - [ ] Configure code signing certificates (Apple Developer ID for macOS Gatekeeper; Authenticode for Windows SmartScreen)
 - [ ] Publish v0.1.0 distributable installers

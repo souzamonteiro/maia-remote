@@ -7,6 +7,9 @@ contextBridge.exposeInMainWorld('maiaDesktop', {
   getScreenSources: () => ipcRenderer.invoke('maia:get-screen-sources'),
   sendInputEvent: evt => ipcRenderer.send('maia:input-event', evt),
   releaseAllKeys: () => ipcRenderer.send('maia:release-all-keys'),
+  onAccessibilityPending: callback => {
+    ipcRenderer.on('maia:accessibility-pending', (_event, pending) => callback(pending));
+  },
   setSessionActive: active => ipcRenderer.send('maia:set-session-active', Boolean(active)),
   logAudit: (event, details) => ipcRenderer.send('maia:audit-log', { event, details }),
   getTrustedState: () => ipcRenderer.invoke('maia:get-trusted-state'),

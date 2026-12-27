@@ -18,6 +18,8 @@ jobs:
         run: npm --prefix server ci || npm --prefix server install
       - name: Run signaling & protocol tests
         run: npm --prefix server test
+      - name: Run desktop input and permission tests
+        run: node --test desktop/test/*.test.js
 
   native-linux:
     runs-on: ubuntu-latest

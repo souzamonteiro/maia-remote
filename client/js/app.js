@@ -51,6 +51,7 @@ const el = {
   hostDisconnectBtn: document.getElementById('hostDisconnectBtn'),
   remoteVideo: document.getElementById('remoteVideo'),
   hostActiveOverlay: document.getElementById('hostActiveOverlay'),
+  accessibilityPending: document.getElementById('accessibilityPending'),
   hostActivePeer: document.getElementById('hostActivePeer'),
   authModal: document.getElementById('authModal'),
   authRequesterText: document.getElementById('authRequesterText'),
@@ -143,6 +144,7 @@ function cleanupSession() {
   hostAttempt = null;
   pendingIncoming = null;
   el.authModal.hidden = true;
+  el.accessibilityPending.hidden = true;
   inputController?.dispose();
   inputController = null;
   rightClickArmed = false;
@@ -218,6 +220,9 @@ async function captureDesktopScreen() {
 }
 
 async function init() {
+  desktopApi?.onAccessibilityPending?.(pending => {
+    el.accessibilityPending.hidden = !pending || currentSession?.role !== 'host';
+  });
   const initialLang = detectLanguage();
   el.langSelect.value = initialLang;
   applyTranslations(initialLang);
