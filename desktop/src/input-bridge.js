@@ -102,6 +102,7 @@ class NativeInputBridge {
 
   ensureStarted() {
     if (this.proc || !this.launch) return Boolean(this.proc);
+    console.log('[input-helper] Starting:', this.launch.helperPath);
     this.proc = spawn(this.launch.command, this.launch.args, {
       stdio: ['pipe', 'ignore', 'pipe'],
       windowsHide: true,
@@ -109,7 +110,8 @@ class NativeInputBridge {
     this.proc.stderr.on('data', chunk => {
       console.error('[input-helper]', chunk.toString().trim());
     });
-    this.proc.on('exit', () => {
+    this.proc.on('exit', (code, signal) => {
+      console.error(`[input-helper] Exited (code=${code}, signal=${signal})`);
       this.proc = null;
     });
     return true;

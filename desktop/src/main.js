@@ -201,7 +201,9 @@ app.whenReady().then(() => {
 
   ipcMain.on('maia:set-session-active', (_event, active) => {
     sessionActive = Boolean(active);
-    if (!sessionActive) {
+    if (sessionActive) {
+      inputBridge?.ensureStarted();
+    } else {
       inputBridge?.releaseAllKeys();
     }
   });

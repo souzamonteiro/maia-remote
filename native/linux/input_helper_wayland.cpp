@@ -16,20 +16,33 @@
 namespace {
 
 std::unordered_set<uint32_t> g_pressedKeys;
+std::unordered_set<struct ei_device*> g_emulating;
+
+sd_bus* g_bus = nullptr;
 struct ei* g_ei = nullptr;
 struct ei_seat* g_seat = nullptr;
 struct ei_device* g_pointerAbs = nullptr;
 struct ei_device* g_pointerRel = nullptr;
+struct ei_device* g_buttonDev = nullptr;
+struct ei_device* g_scrollDev = nullptr;
 struct ei_device* g_keyboard = nullptr;
 uint32_t g_sequence = 0;
+bool g_disconnected = false;
+
+bool g_hasLastPos = false;
+double g_lastNx = 0.5;
+double g_lastNy = 0.5;
 
 double clamp01(double v) {
   return std::max(0.0, std::min(1.0, v));
 }
 
+bool isEmulating(struct ei_device* dev) {
+  return dev != nullptr && g_emulating.count(dev) > 0;
+}
+
 struct PortalContext {
   sd_bus* bus = nullptr;
-  std::string responsePath;
   uint32_t responseCode = 999;
   bool gotResponse = false;
   std::string sessionHandle;
@@ -44,7 +57,7 @@ int onPortalResponse(sd_bus_message* m, void* userdata, sd_bus_error* /*err*/) {
     if (sd_bus_message_enter_container(m, 'a', "{sv}") > 0) {
       while (sd_bus_message_enter_container(m, 'e', "sv") > 0) {
         const char* key = nullptr;
-        if (sd_bus_message_read(m, "s", &key) > 0 && std::string(key) == "session_handle") {
+        if (sd_bus_message_read(m, "s", &key) > 0 && key && std::string(key) == "session_handle") {
           const char* val = nullptr;
           if (sd_bus_message_enter_container(m, 'v', "s") > 0) {
             if (sd_bus_message_read(m, "s", &val) > 0 && val) {
@@ -63,17 +76,20 @@ int onPortalResponse(sd_bus_message* m, void* userdata, sd_bus_error* /*err*/) {
   return 0;
 }
 
-bool waitPortalResponse(PortalContext& ctx, const std::string& reqPath) {
-  ctx.gotResponse = false;
-  ctx.responseCode = 999;
-  sd_bus_slot* slot = nullptr;
-  int r = sd_bus_match_signal(
-      ctx.bus, &slot, "org.freedesktop.portal.Desktop", reqPath.c_str(),
-      "org.freedesktop.portal.Request", "Response", onPortalResponse, &ctx);
-  if (r < 0) return false;
+std::string buildPredictedRequestPath(sd_bus* bus, const std::string& token) {
+  const char* unique = nullptr;
+  if (sd_bus_get_unique_name(bus, &unique) < 0 || !unique) return "";
+  std::string sender(unique);
+  if (!sender.empty() && sender[0] == ':') sender.erase(0, 1);
+  for (char& c : sender) {
+    if (c == '.') c = '_';
+  }
+  return "/org/freedesktop/portal/desktop/request/" + sender + "/" + token;
+}
 
+bool waitPortalSignal(PortalContext& ctx, sd_bus_slot* slot) {
   while (!ctx.gotResponse) {
-    r = sd_bus_process(ctx.bus, nullptr);
+    int r = sd_bus_process(ctx.bus, nullptr);
     if (r < 0) break;
     if (r == 0) sd_bus_wait(ctx.bus, 100000);
   }
@@ -81,80 +97,143 @@ bool waitPortalResponse(PortalContext& ctx, const std::string& reqPath) {
   return ctx.gotResponse && ctx.responseCode == 0;
 }
 
+void pumpBusEvents() {
+  if (!g_bus) return;
+  while (sd_bus_process(g_bus, nullptr) > 0) {
+    // Keep the D-Bus connection alive so xdg-desktop-portal preserves the session.
+  }
+}
+
 int connectPortalEis() {
   PortalContext ctx;
   if (sd_bus_open_user(&ctx.bus) < 0) {
-    std::cerr << "Failed to open user D-Bus for Wayland RemoteDesktop portal\n";
+    std::cerr << "[wayland] Failed to open user D-Bus for RemoteDesktop portal\n";
     return -1;
   }
 
+  std::string pidSuffix = std::to_string(static_cast<long>(getpid()));
   sd_bus_error err = SD_BUS_ERROR_NULL;
   sd_bus_message* reply = nullptr;
   const char* reqPath = nullptr;
 
-  // 1. CreateSession
+  // 1. CreateSession (subscribe BEFORE calling to prevent missing fast responses)
+  std::string createToken = "maia_create_" + pidSuffix;
+  std::string sessToken = "maia_sess_" + pidSuffix;
+  std::string predictedCreate = buildPredictedRequestPath(ctx.bus, createToken);
+  sd_bus_slot* slot = nullptr;
+  ctx.gotResponse = false;
+  ctx.responseCode = 999;
+  if (!predictedCreate.empty()) {
+    sd_bus_match_signal(
+        ctx.bus, &slot, "org.freedesktop.portal.Desktop", predictedCreate.c_str(),
+        "org.freedesktop.portal.Request", "Response", onPortalResponse, &ctx);
+  }
+
   int r = sd_bus_call_method(
       ctx.bus, "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
       "org.freedesktop.portal.RemoteDesktop", "CreateSession", &err, &reply,
       "a{sv}", 2,
-      "handle_token", "s", "maia_remote_create",
-      "session_handle_token", "s", "maia_remote_sess");
+      "handle_token", "s", createToken.c_str(),
+      "session_handle_token", "s", sessToken.c_str());
   if (r < 0 || sd_bus_message_read(reply, "o", &reqPath) < 0) {
-    std::cerr << "RemoteDesktop.CreateSession failed: " << (err.message ? err.message : "") << "\n";
+    std::cerr << "[wayland] RemoteDesktop.CreateSession failed: " << (err.message ? err.message : "") << "\n";
     sd_bus_error_free(&err);
     sd_bus_message_unref(reply);
+    sd_bus_slot_unref(slot);
     sd_bus_unref(ctx.bus);
     return -1;
   }
-  std::string createReq = reqPath;
+  if (!slot || (reqPath && predictedCreate != reqPath)) {
+    sd_bus_slot_unref(slot);
+    slot = nullptr;
+    sd_bus_match_signal(
+        ctx.bus, &slot, "org.freedesktop.portal.Desktop", reqPath,
+        "org.freedesktop.portal.Request", "Response", onPortalResponse, &ctx);
+  }
   sd_bus_message_unref(reply);
-  if (!waitPortalResponse(ctx, createReq) || ctx.sessionHandle.empty()) {
-    std::cerr << "RemoteDesktop.CreateSession denied or cancelled\n";
+  if (!waitPortalSignal(ctx, slot) || ctx.sessionHandle.empty()) {
+    std::cerr << "[wayland] RemoteDesktop.CreateSession denied or cancelled\n";
     sd_bus_unref(ctx.bus);
     return -1;
   }
 
   // 2. SelectDevices (1 = keyboard, 2 = pointer -> 3)
+  std::string devToken = "maia_devices_" + pidSuffix;
+  std::string predictedDev = buildPredictedRequestPath(ctx.bus, devToken);
+  slot = nullptr;
+  ctx.gotResponse = false;
+  ctx.responseCode = 999;
+  if (!predictedDev.empty()) {
+    sd_bus_match_signal(
+        ctx.bus, &slot, "org.freedesktop.portal.Desktop", predictedDev.c_str(),
+        "org.freedesktop.portal.Request", "Response", onPortalResponse, &ctx);
+  }
+
   reply = nullptr;
   r = sd_bus_call_method(
       ctx.bus, "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
       "org.freedesktop.portal.RemoteDesktop", "SelectDevices", &err, &reply,
       "oa{sv}", ctx.sessionHandle.c_str(), 2,
-      "handle_token", "s", "maia_remote_devices",
+      "handle_token", "s", devToken.c_str(),
       "types", "u", static_cast<uint32_t>(3));
   if (r < 0 || sd_bus_message_read(reply, "o", &reqPath) < 0) {
-    std::cerr << "RemoteDesktop.SelectDevices failed\n";
+    std::cerr << "[wayland] RemoteDesktop.SelectDevices failed: " << (err.message ? err.message : "") << "\n";
     sd_bus_error_free(&err);
     sd_bus_message_unref(reply);
+    sd_bus_slot_unref(slot);
     sd_bus_unref(ctx.bus);
     return -1;
   }
-  std::string devReq = reqPath;
+  if (!slot || (reqPath && predictedDev != reqPath)) {
+    sd_bus_slot_unref(slot);
+    slot = nullptr;
+    sd_bus_match_signal(
+        ctx.bus, &slot, "org.freedesktop.portal.Desktop", reqPath,
+        "org.freedesktop.portal.Request", "Response", onPortalResponse, &ctx);
+  }
   sd_bus_message_unref(reply);
-  if (!waitPortalResponse(ctx, devReq)) {
-    std::cerr << "RemoteDesktop.SelectDevices rejected\n";
+  if (!waitPortalSignal(ctx, slot)) {
+    std::cerr << "[wayland] RemoteDesktop.SelectDevices rejected\n";
     sd_bus_unref(ctx.bus);
     return -1;
   }
 
-  // 3. Start
+  // 3. Start (triggers the OS permission dialog)
+  std::string startToken = "maia_start_" + pidSuffix;
+  std::string predictedStart = buildPredictedRequestPath(ctx.bus, startToken);
+  slot = nullptr;
+  ctx.gotResponse = false;
+  ctx.responseCode = 999;
+  if (!predictedStart.empty()) {
+    sd_bus_match_signal(
+        ctx.bus, &slot, "org.freedesktop.portal.Desktop", predictedStart.c_str(),
+        "org.freedesktop.portal.Request", "Response", onPortalResponse, &ctx);
+  }
+
   reply = nullptr;
   r = sd_bus_call_method(
       ctx.bus, "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
       "org.freedesktop.portal.RemoteDesktop", "Start", &err, &reply,
       "osa{sv}", ctx.sessionHandle.c_str(), "", 1,
-      "handle_token", "s", "maia_remote_start");
+      "handle_token", "s", startToken.c_str());
   if (r < 0 || sd_bus_message_read(reply, "o", &reqPath) < 0) {
-    std::cerr << "RemoteDesktop.Start failed\n";
+    std::cerr << "[wayland] RemoteDesktop.Start failed: " << (err.message ? err.message : "") << "\n";
     sd_bus_error_free(&err);
     sd_bus_message_unref(reply);
+    sd_bus_slot_unref(slot);
     sd_bus_unref(ctx.bus);
     return -1;
   }
-  std::string startReq = reqPath;
+  if (!slot || (reqPath && predictedStart != reqPath)) {
+    sd_bus_slot_unref(slot);
+    slot = nullptr;
+    sd_bus_match_signal(
+        ctx.bus, &slot, "org.freedesktop.portal.Desktop", reqPath,
+        "org.freedesktop.portal.Request", "Response", onPortalResponse, &ctx);
+  }
   sd_bus_message_unref(reply);
-  if (!waitPortalResponse(ctx, startReq)) {
-    std::cerr << "RemoteDesktop.Start denied by user\n";
+  if (!waitPortalSignal(ctx, slot)) {
+    std::cerr << "[wayland] RemoteDesktop.Start denied by user\n";
     sd_bus_unref(ctx.bus);
     return -1;
   }
@@ -167,7 +246,7 @@ int connectPortalEis() {
       "org.freedesktop.portal.RemoteDesktop", "ConnectToEIS", &err, &reply,
       "oa{sv}", ctx.sessionHandle.c_str(), 0);
   if (r < 0 || sd_bus_message_read(reply, "h", &eisFd) < 0) {
-    std::cerr << "RemoteDesktop.ConnectToEIS failed: " << (err.message ? err.message : "") << "\n";
+    std::cerr << "[wayland] RemoteDesktop.ConnectToEIS failed: " << (err.message ? err.message : "") << "\n";
     sd_bus_error_free(&err);
     sd_bus_message_unref(reply);
     sd_bus_unref(ctx.bus);
@@ -176,36 +255,103 @@ int connectPortalEis() {
 
   int dupFd = dup(eisFd);
   sd_bus_message_unref(reply);
-  sd_bus_unref(ctx.bus);
+
+  // CRITICAL: Keep ctx.bus open for the entire lifetime of the helper!
+  // Closing the D-Bus connection immediately destroys the xdg-desktop-portal
+  // RemoteDesktop session and disconnects EIS.
+  g_bus = ctx.bus;
+  std::cerr << "[wayland] Portal RemoteDesktop session active and connected to EIS\n";
   return dupFd;
 }
 
+void clearDeviceRef(struct ei_device*& slot, struct ei_device* target) {
+  if (slot == target) {
+    ei_device_unref(slot);
+    slot = nullptr;
+  }
+}
+
 void pumpEiEvents() {
+  pumpBusEvents();
   if (!g_ei) return;
   ei_dispatch(g_ei);
   while (struct ei_event* ev = ei_get_event(g_ei)) {
     switch (ei_event_get_type(ev)) {
+      case EI_EVENT_CONNECT: {
+        std::cerr << "[wayland] libei connected to compositor EIS\n";
+        break;
+      }
+      case EI_EVENT_DISCONNECT: {
+        std::cerr << "[wayland] libei disconnected from compositor EIS\n";
+        g_disconnected = true;
+        g_emulating.clear();
+        break;
+      }
       case EI_EVENT_SEAT_ADDED: {
+        if (g_seat) ei_seat_unref(g_seat);
         g_seat = ei_seat_ref(ei_event_get_seat(ev));
         ei_seat_bind_capabilities(
-            g_seat, EI_DEVICE_CAP_POINTER, EI_DEVICE_CAP_POINTER_ABSOLUTE,
-            EI_DEVICE_CAP_KEYBOARD, EI_DEVICE_CAP_BUTTON, EI_DEVICE_CAP_SCROLL, nullptr);
+            g_seat,
+            EI_DEVICE_CAP_POINTER,
+            EI_DEVICE_CAP_POINTER_ABSOLUTE,
+            EI_DEVICE_CAP_KEYBOARD,
+            EI_DEVICE_CAP_BUTTON,
+            EI_DEVICE_CAP_SCROLL,
+            nullptr);
         break;
       }
       case EI_EVENT_DEVICE_ADDED: {
         struct ei_device* dev = ei_event_get_device(ev);
         if (ei_device_has_capability(dev, EI_DEVICE_CAP_POINTER_ABSOLUTE)) {
+          if (g_pointerAbs) ei_device_unref(g_pointerAbs);
           g_pointerAbs = ei_device_ref(dev);
-          ei_device_start_emulating(g_pointerAbs, ++g_sequence);
         }
         if (ei_device_has_capability(dev, EI_DEVICE_CAP_POINTER)) {
+          if (g_pointerRel) ei_device_unref(g_pointerRel);
           g_pointerRel = ei_device_ref(dev);
-          ei_device_start_emulating(g_pointerRel, ++g_sequence);
+        }
+        if (ei_device_has_capability(dev, EI_DEVICE_CAP_BUTTON)) {
+          if (g_buttonDev) ei_device_unref(g_buttonDev);
+          g_buttonDev = ei_device_ref(dev);
+        }
+        if (ei_device_has_capability(dev, EI_DEVICE_CAP_SCROLL)) {
+          if (g_scrollDev) ei_device_unref(g_scrollDev);
+          g_scrollDev = ei_device_ref(dev);
         }
         if (ei_device_has_capability(dev, EI_DEVICE_CAP_KEYBOARD)) {
+          if (g_keyboard) ei_device_unref(g_keyboard);
           g_keyboard = ei_device_ref(dev);
-          ei_device_start_emulating(g_keyboard, ++g_sequence);
         }
+        break;
+      }
+      case EI_EVENT_DEVICE_RESUMED: {
+        struct ei_device* dev = ei_event_get_device(ev);
+        if (g_emulating.insert(dev).second) {
+          ei_device_start_emulating(dev, ++g_sequence);
+          const char* name = ei_device_get_name(dev);
+          std::cerr << "[wayland] Device resumed: " << (name ? name : "unnamed")
+                    << " abs=" << ei_device_has_capability(dev, EI_DEVICE_CAP_POINTER_ABSOLUTE)
+                    << " rel=" << ei_device_has_capability(dev, EI_DEVICE_CAP_POINTER)
+                    << " btn=" << ei_device_has_capability(dev, EI_DEVICE_CAP_BUTTON)
+                    << " scr=" << ei_device_has_capability(dev, EI_DEVICE_CAP_SCROLL)
+                    << " kbd=" << ei_device_has_capability(dev, EI_DEVICE_CAP_KEYBOARD)
+                    << "\n";
+        }
+        break;
+      }
+      case EI_EVENT_DEVICE_PAUSED: {
+        struct ei_device* dev = ei_event_get_device(ev);
+        g_emulating.erase(dev);
+        break;
+      }
+      case EI_EVENT_DEVICE_REMOVED: {
+        struct ei_device* dev = ei_event_get_device(ev);
+        g_emulating.erase(dev);
+        clearDeviceRef(g_pointerAbs, dev);
+        clearDeviceRef(g_pointerRel, dev);
+        clearDeviceRef(g_buttonDev, dev);
+        clearDeviceRef(g_scrollDev, dev);
+        clearDeviceRef(g_keyboard, dev);
         break;
       }
       default:
@@ -215,15 +361,23 @@ void pumpEiEvents() {
   }
 }
 
-void waitForEiDevices(int timeoutMs = 1500) {
+void waitForEiDevices(int timeoutMs = 3000) {
   if (!g_ei) return;
   int fd = ei_get_fd(g_ei);
   if (fd < 0) return;
   struct pollfd pfd{fd, POLLIN, 0};
   int elapsed = 0;
-  while (elapsed < timeoutMs && (!g_pointerAbs || !g_keyboard)) {
+  int readySince = -1;
+  while (elapsed < timeoutMs && !g_disconnected) {
     pumpEiEvents();
-    if (g_pointerAbs && g_keyboard) break;
+    bool hasPointer = isEmulating(g_pointerAbs) || isEmulating(g_pointerRel);
+    bool hasKeyboard = isEmulating(g_keyboard);
+    if (hasPointer && hasKeyboard) {
+      if (isEmulating(g_pointerAbs)) break;
+      // Give compositor a brief window (150ms) to announce absolute pointer if relative came first
+      if (readySince < 0) readySince = elapsed;
+      if (elapsed - readySince >= 150) break;
+    }
     int r = poll(&pfd, 1, 50);
     if (r > 0) {
       pumpEiEvents();
@@ -231,24 +385,81 @@ void waitForEiDevices(int timeoutMs = 1500) {
     elapsed += 50;
   }
 }
+
+bool computeAbsBounds(struct ei_device* dev, double& minX, double& minY, double& width, double& height) {
+  size_t idx = 0;
+  bool found = false;
+  double maxX = 0.0;
+  double maxY = 0.0;
+  while (struct ei_region* region = ei_device_get_region(dev, idx++)) {
+    double rx = static_cast<double>(ei_region_get_x(region));
+    double ry = static_cast<double>(ei_region_get_y(region));
+    double rw = static_cast<double>(ei_region_get_width(region));
+    double rh = static_cast<double>(ei_region_get_height(region));
+    if (rw <= 0 || rh <= 0) continue;
+    if (!found) {
+      minX = rx;
+      minY = ry;
+      maxX = rx + rw;
+      maxY = ry + rh;
+      found = true;
+    } else {
+      minX = std::min(minX, rx);
+      minY = std::min(minY, ry);
+      maxX = std::max(maxX, rx + rw);
+      maxY = std::max(maxY, ry + rh);
+    }
+  }
+  if (!found) return false;
+  width = maxX - minX;
+  height = maxY - minY;
+  return width > 0 && height > 0;
+}
+
 void sendMouseMove(double nx, double ny) {
   pumpEiEvents();
-  if (!g_pointerAbs) return;
-  uint64_t now = ei_now(g_ei);
-  struct ei_region* region = ei_device_get_region(g_pointerAbs, 0);
-  double x = clamp01(nx);
-  double y = clamp01(ny);
-  if (region) {
-    x = ei_region_get_x(region) + x * ei_region_get_width(region);
-    y = ei_region_get_y(region) + y * ei_region_get_height(region);
+  double cnx = clamp01(nx);
+  double cny = clamp01(ny);
+
+  if (isEmulating(g_pointerAbs)) {
+    double minX = 0.0, minY = 0.0, w = 1920.0, h = 1080.0;
+    computeAbsBounds(g_pointerAbs, minX, minY, w, h);
+    double x = minX + cnx * w;
+    double y = minY + cny * h;
+    ei_device_pointer_motion_absolute(g_pointerAbs, x, y);
+    ei_device_frame(g_pointerAbs, ei_now(g_ei));
+  } else if (isEmulating(g_pointerRel)) {
+    if (g_hasLastPos) {
+      double dx = (cnx - g_lastNx) * 1920.0;
+      double dy = (cny - g_lastNy) * 1080.0;
+      if (dx != 0.0 || dy != 0.0) {
+        ei_device_pointer_motion(g_pointerRel, dx, dy);
+        ei_device_frame(g_pointerRel, ei_now(g_ei));
+      }
+    }
   }
-  ei_device_pointer_motion_absolute(g_pointerAbs, x, y);
-  ei_device_frame(g_pointerAbs, now);
+  g_lastNx = cnx;
+  g_lastNy = cny;
+  g_hasLastPos = true;
+}
+
+struct ei_device* resolveButtonDevice() {
+  if (isEmulating(g_buttonDev)) return g_buttonDev;
+  if (isEmulating(g_pointerAbs)) return g_pointerAbs;
+  if (isEmulating(g_pointerRel)) return g_pointerRel;
+  return nullptr;
+}
+
+struct ei_device* resolveScrollDevice() {
+  if (isEmulating(g_scrollDev)) return g_scrollDev;
+  if (isEmulating(g_pointerAbs)) return g_pointerAbs;
+  if (isEmulating(g_pointerRel)) return g_pointerRel;
+  return nullptr;
 }
 
 void sendMouseButton(int button, bool down, double nx, double ny) {
   sendMouseMove(nx, ny);
-  struct ei_device* dev = g_pointerAbs ? g_pointerAbs : g_pointerRel;
+  struct ei_device* dev = resolveButtonDevice();
   if (!dev) return;
   uint32_t code = BTN_LEFT;
   if (button == 1) code = BTN_MIDDLE;
@@ -259,7 +470,7 @@ void sendMouseButton(int button, bool down, double nx, double ny) {
 
 void sendWheel(int dx, int dy) {
   pumpEiEvents();
-  struct ei_device* dev = g_pointerAbs ? g_pointerAbs : g_pointerRel;
+  struct ei_device* dev = resolveScrollDevice();
   if (!dev) return;
   ei_device_scroll_delta(dev, static_cast<double>(dx), static_cast<double>(dy));
   ei_device_frame(dev, ei_now(g_ei));
@@ -306,7 +517,7 @@ uint32_t mapDomCodeToEvdev(const std::string& code) {
 
 void sendKey(const std::string& code, bool down) {
   pumpEiEvents();
-  if (!g_keyboard) return;
+  if (!isEmulating(g_keyboard)) return;
   uint32_t kc = mapDomCodeToEvdev(code);
   if (!kc) return;
   ei_device_keyboard_key(g_keyboard, kc, down);
@@ -316,7 +527,10 @@ void sendKey(const std::string& code, bool down) {
 }
 
 void releaseAllKeys() {
-  if (!g_keyboard) return;
+  if (!isEmulating(g_keyboard) || g_pressedKeys.empty()) {
+    g_pressedKeys.clear();
+    return;
+  }
   for (uint32_t kc : g_pressedKeys) {
     ei_device_keyboard_key(g_keyboard, kc, false);
   }
@@ -331,15 +545,25 @@ int main() {
   if (eisFd < 0) return 1;
 
   g_ei = ei_new_sender(nullptr);
-  if (!g_ei || ei_setup_backend_fd(g_ei, eisFd) < 0) {
-    std::cerr << "Failed to initialize libei sender backend\n";
+  if (!g_ei) {
+    std::cerr << "[wayland] Failed to allocate libei sender\n";
+    close(eisFd);
+    if (g_bus) sd_bus_unref(g_bus);
+    return 1;
+  }
+  ei_configure_name(g_ei, "Maia Remote");
+  if (ei_setup_backend_fd(g_ei, eisFd) < 0) {
+    std::cerr << "[wayland] Failed to initialize libei sender backend\n";
+    ei_unref(g_ei);
+    close(eisFd);
+    if (g_bus) sd_bus_unref(g_bus);
     return 1;
   }
   waitForEiDevices();
 
   std::ios::sync_with_stdio(false);
   std::string line;
-  while (std::getline(std::cin, line)) {
+  while (!g_disconnected && std::getline(std::cin, line)) {
     std::istringstream iss(line);
     char op = 0;
     if (!(iss >> op)) continue;
@@ -363,10 +587,17 @@ int main() {
   }
 
   releaseAllKeys();
+  for (struct ei_device* dev : g_emulating) {
+    ei_device_stop_emulating(dev);
+  }
+  g_emulating.clear();
   if (g_pointerAbs) ei_device_unref(g_pointerAbs);
   if (g_pointerRel) ei_device_unref(g_pointerRel);
+  if (g_buttonDev) ei_device_unref(g_buttonDev);
+  if (g_scrollDev) ei_device_unref(g_scrollDev);
   if (g_keyboard) ei_device_unref(g_keyboard);
   if (g_seat) ei_seat_unref(g_seat);
   if (g_ei) ei_unref(g_ei);
+  if (g_bus) sd_bus_unref(g_bus);
   return 0;
 }
