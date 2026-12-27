@@ -30,7 +30,7 @@
         "to": "client"
       },
       {
-        "from": "../native/bin/${os}",
+        "from": "../bin/${os}",
         "to": "native"
       }
     ],

@@ -1,0 +1,3 @@
+# Optional default signaling server URL for client launchers (bin/maia-remote.sh & bin/maia-remote.bat).
+# Copy this file to bin/server.conf and edit the URL to pre-configure clients for 1-click launch.
+MAIA_REMOTE_SERVER=ws://127.0.0.1:3091/ws

@@ -6,6 +6,9 @@ on:
       - 'v*'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     strategy:
@@ -35,22 +38,25 @@ jobs:
         if: matrix.platform == 'linux'
         run: |
           sudo apt-get update && sudo apt-get install -y libx11-dev libxtst-dev libei-dev libsystemd-dev
-          mkdir -p native/bin/linux
-          g++ -O2 -std=c++17 native/linux/input_helper_x11.cpp -lX11 -lXtst -o native/bin/linux/maia-input-helper-x11
-          g++ -O2 -std=c++17 native/linux/input_helper_wayland.cpp -lei -lsystemd -o native/bin/linux/maia-input-helper-wayland
+          mkdir -p bin/linux
+          g++ -O2 -std=c++17 native/linux/input_helper_x11.cpp -lX11 -lXtst -o bin/linux/maia-input-helper-x11
+          g++ -O2 -std=c++17 native/linux/input_helper_wayland.cpp -lei -lsystemd -o bin/linux/maia-input-helper-wayland
 
-      - name: Build macOS native helper
+      - name: Build macOS Universal native helper
         if: matrix.platform == 'darwin'
         run: |
-          mkdir -p native/bin/darwin
-          clang++ -O2 -std=c++17 native/macos/input_helper.cpp -framework ApplicationServices -framework CoreGraphics -o native/bin/darwin/maia-input-helper
+          mkdir -p bin/darwin
+          clang++ -O2 -std=c++17 -arch arm64 native/macos/input_helper.cpp -framework ApplicationServices -framework CoreGraphics -o bin/darwin/maia-input-helper-arm64
+          clang++ -O2 -std=c++17 -arch x86_64 native/macos/input_helper.cpp -framework ApplicationServices -framework CoreGraphics -o bin/darwin/maia-input-helper-x86_64
+          lipo -create -output bin/darwin/maia-input-helper bin/darwin/maia-input-helper-arm64 bin/darwin/maia-input-helper-x86_64
+          rm -f bin/darwin/maia-input-helper-arm64 bin/darwin/maia-input-helper-x86_64
 
-      - name: Build Windows native helper
+      - name: Build static Windows native helper
         if: matrix.platform == 'win32'
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path native/bin/win32 | Out-Null
-          g++ -O2 -std=c++17 native/windows/input_helper.cpp -luser32 -o native/bin/win32/maia-input-helper.exe
+          New-Item -ItemType Directory -Force -Path bin/win32 | Out-Null
+          g++ -O2 -std=c++17 -static native/windows/input_helper.cpp -luser32 -o bin/win32/maia-input-helper.exe
 
       - name: Install desktop dependencies
         run: npm --prefix desktop install
@@ -63,6 +69,17 @@ jobs:
         with:
           name: maia-remote-${{ matrix.platform }}
           path: |
+            desktop/dist/*.AppImage
+            desktop/dist/*.deb
+            desktop/dist/*.dmg
+            desktop/dist/*.zip
+            desktop/dist/*.exe
+
+      - name: Publish to GitHub Release (on tag push)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
             desktop/dist/*.AppImage
             desktop/dist/*.deb
             desktop/dist/*.dmg

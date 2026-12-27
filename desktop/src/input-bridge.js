@@ -6,44 +6,103 @@ function isWaylandSession() {
   return process.platform === 'linux' && (process.env.XDG_SESSION_TYPE === 'wayland' || Boolean(process.env.WAYLAND_DISPLAY));
 }
 
-function resolveHelperPath(resourcesPath) {
-  const candidates = [];
+function searchDirs(resourcesPath, platformDir) {
+  return [
+    resourcesPath ? path.join(resourcesPath, 'native') : null,
+    path.join(__dirname, '..', '..', 'bin', platformDir),
+    path.join(__dirname, '..', '..', 'native', 'bin', platformDir),
+    path.join(__dirname, '..', '..', 'native', 'bin'),
+  ].filter(Boolean);
+}
+
+/**
+ * Resolves the native input helper invocation for the current OS.
+ * Prefers prebuilt compiled binaries in bin/<os>/ (or packaged resources/native/),
+ * and falls back to zero-compile OS-native helpers (.ps1 on Windows, .jxa on macOS).
+ */
+function resolveHelperLaunch(resourcesPath) {
   if (process.platform === 'win32') {
-    const bin = 'maia-input-helper.exe';
-    candidates.push(
-      path.join(resourcesPath || '', 'native', bin),
-      path.join(__dirname, '..', '..', 'native', 'bin', 'win32', bin),
-      path.join(__dirname, '..', '..', 'native', 'bin', bin)
-    );
-  } else if (process.platform === 'linux') {
-    const preferred = isWaylandSession() ? 'maia-input-helper-wayland' : 'maia-input-helper-x11';
-    for (const bin of [preferred, 'maia-input-helper']) {
-      candidates.push(
-        path.join(resourcesPath || '', 'native', bin),
-        path.join(__dirname, '..', '..', 'native', 'bin', 'linux', bin),
-        path.join(__dirname, '..', '..', 'native', 'bin', bin)
-      );
+    const dirs = searchDirs(resourcesPath, 'win32');
+    for (const dir of dirs) {
+      const exe = path.join(dir, 'maia-input-helper.exe');
+      if (fs.existsSync(exe)) {
+        return { helperPath: exe, command: exe, args: [] };
+      }
     }
-  } else {
-    const bin = 'maia-input-helper';
-    candidates.push(
-      path.join(resourcesPath || '', 'native', bin),
-      path.join(__dirname, '..', '..', 'native', 'bin', process.platform, bin),
-      path.join(__dirname, '..', '..', 'native', 'bin', bin)
-    );
+    for (const dir of dirs) {
+      const ps1 = path.join(dir, 'maia-input-helper.ps1');
+      if (fs.existsSync(ps1)) {
+        return {
+          helperPath: ps1,
+          command: 'powershell.exe',
+          args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps1],
+        };
+      }
+    }
+    return null;
   }
-  return candidates.find(p => fs.existsSync(p)) || null;
+
+  if (process.platform === 'linux') {
+    const dirs = searchDirs(resourcesPath, 'linux');
+    const names = isWaylandSession()
+      ? ['maia-input-helper-wayland', 'maia-input-helper-x11', 'maia-input-helper']
+      : ['maia-input-helper-x11', 'maia-input-helper'];
+    for (const name of names) {
+      for (const dir of dirs) {
+        const bin = path.join(dir, name);
+        if (fs.existsSync(bin)) {
+          return { helperPath: bin, command: bin, args: [] };
+        }
+      }
+    }
+    return null;
+  }
+
+  if (process.platform === 'darwin') {
+    const dirs = searchDirs(resourcesPath, 'darwin');
+    for (const dir of dirs) {
+      const bin = path.join(dir, 'maia-input-helper');
+      if (fs.existsSync(bin)) {
+        return { helperPath: bin, command: bin, args: [] };
+      }
+    }
+    for (const dir of dirs) {
+      const jxa = path.join(dir, 'maia-input-helper.jxa');
+      if (fs.existsSync(jxa)) {
+        return {
+          helperPath: jxa,
+          command: 'osascript',
+          args: ['-l', 'JavaScript', jxa],
+        };
+      }
+    }
+    return null;
+  }
+
+  const dirs = searchDirs(resourcesPath, process.platform);
+  for (const dir of dirs) {
+    const bin = path.join(dir, 'maia-input-helper');
+    if (fs.existsSync(bin)) {
+      return { helperPath: bin, command: bin, args: [] };
+    }
+  }
+  return null;
+}
+
+function resolveHelperPath(resourcesPath) {
+  return resolveHelperLaunch(resourcesPath)?.helperPath || null;
 }
 
 class NativeInputBridge {
   constructor(resourcesPath) {
-    this.helperPath = resolveHelperPath(resourcesPath);
+    this.launch = resolveHelperLaunch(resourcesPath);
+    this.helperPath = this.launch ? this.launch.helperPath : null;
     this.proc = null;
   }
 
   ensureStarted() {
-    if (this.proc || !this.helperPath) return Boolean(this.proc);
-    this.proc = spawn(this.helperPath, [], {
+    if (this.proc || !this.launch) return Boolean(this.proc);
+    this.proc = spawn(this.launch.command, this.launch.args, {
       stdio: ['pipe', 'ignore', 'pipe'],
       windowsHide: true,
     });
@@ -119,4 +178,4 @@ class NativeInputBridge {
   }
 }
 
-module.exports = { NativeInputBridge, resolveHelperPath };
+module.exports = { NativeInputBridge, resolveHelperPath, resolveHelperLaunch };

@@ -1,5 +1,13 @@
 #include <X11/Xlib.h>
+#if __has_include(<X11/extensions/XTest.h>)
 #include <X11/extensions/XTest.h>
+#else
+extern "C" {
+int XTestFakeMotionEvent(Display* dpy, int screen, int x, int y, unsigned long delay);
+int XTestFakeButtonEvent(Display* dpy, unsigned int button, int is_press, unsigned long delay);
+int XTestFakeKeyEvent(Display* dpy, unsigned int keycode, int is_press, unsigned long delay);
+}
+#endif
 #include <X11/keysym.h>
 
 #include <algorithm>

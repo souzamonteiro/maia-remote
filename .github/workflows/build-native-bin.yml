@@ -1,0 +1,91 @@
+name: Build Prebuilt Native Binaries (bin/)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'native/**'
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux X11 + Wayland build headers
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxtst-dev libei-dev libsystemd-dev
+      - name: Compile Linux native helpers
+        run: |
+          mkdir -p bin/linux
+          g++ -O2 -std=c++17 native/linux/input_helper_x11.cpp -lX11 -lXtst -o bin/linux/maia-input-helper-x11
+          g++ -O2 -std=c++17 native/linux/input_helper_wayland.cpp -lei -lsystemd -o bin/linux/maia-input-helper-wayland
+          strip bin/linux/maia-input-helper-x11 bin/linux/maia-input-helper-wayland
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-linux
+          path: bin/linux/*
+
+  build-win32:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile static Windows native helper
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path bin/win32 | Out-Null
+          g++ -O2 -std=c++17 -static native/windows/input_helper.cpp -luser32 -o bin/win32/maia-input-helper.exe
+          strip bin/win32/maia-input-helper.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-win32
+          path: bin/win32/maia-input-helper.exe
+
+  build-darwin:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile Universal macOS native helper (arm64 + x86_64)
+        run: |
+          mkdir -p bin/darwin
+          clang++ -O2 -std=c++17 -arch arm64 native/macos/input_helper.cpp -framework ApplicationServices -framework CoreGraphics -o bin/darwin/maia-input-helper-arm64
+          clang++ -O2 -std=c++17 -arch x86_64 native/macos/input_helper.cpp -framework ApplicationServices -framework CoreGraphics -o bin/darwin/maia-input-helper-x86_64
+          lipo -create -output bin/darwin/maia-input-helper bin/darwin/maia-input-helper-arm64 bin/darwin/maia-input-helper-x86_64
+          rm -f bin/darwin/maia-input-helper-arm64 bin/darwin/maia-input-helper-x86_64
+          strip bin/darwin/maia-input-helper
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-darwin
+          path: bin/darwin/maia-input-helper
+
+  commit-binaries:
+    needs: [build-linux, build-win32, build-darwin]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: bin-linux
+          path: bin/linux
+      - uses: actions/download-artifact@v4
+        with:
+          name: bin-win32
+          path: bin/win32
+      - uses: actions/download-artifact@v4
+        with:
+          name: bin-darwin
+          path: bin/darwin
+      - name: Set executable permissions and commit prebuilt binaries
+        run: |
+          chmod +x bin/linux/* bin/darwin/maia-input-helper bin/maia-remote.sh
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add bin/linux bin/win32 bin/darwin
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(bin): update prebuilt native helpers for linux, win32, and darwin [skip ci]"
+            git push
+          else
+            echo "Prebuilt binaries are already up to date."
+          fi
