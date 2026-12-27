@@ -47,7 +47,7 @@ This document tracks implementation progress against [docs/Proposal.md](docs/Pro
 
 - [x] Multi-OS installer release workflow for Linux (`AppImage`/`deb`), macOS (`dmg`/`zip`), and Windows (`nsis`/`portable`) in `.github/workflows/release.yml`
 - [x] Build Linux installers (`AppImage` and `deb`)
-- [ ] Build macOS (`dmg`/`zip`) and Windows (`nsis`/`portable`) installers
+- [x] Build macOS (`dmg`/`zip`) and Windows (`nsis`/`portable`) installers
 - [ ] Test macOS Screen Recording and Accessibility permission prompts in the standalone Maia Remote.app launched from Finder
 - [ ] Test Windows UAC/elevated window behavior and keyboard mapping (including international/ABNT2 layouts)
 - [ ] Configure code signing certificates (Apple Developer ID for macOS Gatekeeper; Authenticode for Windows SmartScreen)

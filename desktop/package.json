@@ -79,7 +79,7 @@
     "linux": {
       "category": "Network;RemoteAccess",
       "icon": "build/icons",
-      "desktop": { "StartupNotify": "true", "Keywords": "Maia;Remote;Desktop;Suporte;" },
+      "desktop": { "StartupWMClass": "maia-remote-desktop", "StartupNotify": "true", "Keywords": "Maia;Remote;Desktop;Suporte;" },
       "target": ["AppImage", "deb"],
       "extraResources": [
         {
