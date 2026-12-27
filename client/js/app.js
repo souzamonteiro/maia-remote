@@ -76,6 +76,7 @@ function getSignalingUrl() {
 }
 
 const signaling = new SignalingClient(getSignalingUrl());
+let isWayland = false;
 let currentSession = null;
 let peerSession = null;
 let localStream = null;
@@ -159,8 +160,19 @@ function cleanupSession() {
 }
 
 async function captureDesktopScreen() {
+  if (isWayland) {
+    return navigator.mediaDevices.getDisplayMedia({
+      audio: false,
+      video: { frameRate: { ideal: 30, max: 60 } },
+    });
+  }
   const sources = await desktopApi.getScreenSources();
-  if (!sources.length) throw new Error('No screen capture source available');
+  if (!sources.length) {
+    return navigator.mediaDevices.getDisplayMedia({
+      audio: false,
+      video: { frameRate: { ideal: 30, max: 60 } },
+    });
+  }
   const chosenId = el.screenSelect?.value;
   const primary = sources.find(s => s.id === chosenId) || sources[0];
   return navigator.mediaDevices.getUserMedia({
@@ -218,21 +230,28 @@ async function init() {
     el.qualitySelectWrap.hidden = false;
     identity = await desktopApi.getIdentity();
     const plat = await desktopApi.getPlatformInfo();
+    isWayland = Boolean(plat.isWayland);
     if (plat.permissionWarning) {
       el.osPermissionNote.hidden = false;
       el.osPermissionNote.textContent = plat.permissionWarning;
     }
     refreshTrustedUi(await desktopApi.getTrustedState());
-    const sources = await desktopApi.getScreenSources();
-    if (sources.length > 1) {
-      el.screenSelect.innerHTML = '';
-      for (const s of sources) {
-        const opt = document.createElement('option');
-        opt.value = s.id;
-        opt.textContent = s.name;
-        el.screenSelect.appendChild(opt);
-      }
-      el.screenSelectWrap.hidden = false;
+    if (!isWayland) {
+      desktopApi
+        .getScreenSources()
+        .then(sources => {
+          if (sources.length > 1) {
+            el.screenSelect.innerHTML = '';
+            for (const s of sources) {
+              const opt = document.createElement('option');
+              opt.value = s.id;
+              opt.textContent = s.name;
+              el.screenSelect.appendChild(opt);
+            }
+            el.screenSelectWrap.hidden = false;
+          }
+        })
+        .catch(() => {});
     }
   }
 

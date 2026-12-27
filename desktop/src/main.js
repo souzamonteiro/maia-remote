@@ -1,10 +1,19 @@
 const path = require('node:path');
 const fs = require('node:fs');
-const { app, BrowserWindow, desktopCapturer, ipcMain, systemPreferences, Tray, Menu, nativeImage } = require('electron');
+const { app, BrowserWindow, desktopCapturer, ipcMain, session, systemPreferences, Tray, Menu, nativeImage } = require('electron');
 const { loadOrCreateIdentity, signChallenge } = require('./identity');
 const { NativeInputBridge } = require('./input-bridge');
 const { LocalAuditLogger } = require('./local-audit');
 const { TrustedPeersStore } = require('./trusted-peers');
+
+const isWayland =
+  process.platform === 'linux' &&
+  (process.env.XDG_SESSION_TYPE === 'wayland' || Boolean(process.env.WAYLAND_DISPLAY));
+
+if (isWayland) {
+  app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
+  app.commandLine.appendSwitch('enable-features', 'WaylandWindowDecorations,WebRTCPipeWireCapturer');
+}
 
 let mainWindow = null;
 let tray = null;
@@ -136,22 +145,48 @@ app.whenReady().then(() => {
   localAudit = new LocalAuditLogger(app.getPath('userData'));
   trustedPeers = new TrustedPeersStore(app.getPath('userData'));
 
+  session.defaultSession.setDisplayMediaRequestHandler(
+    async (_request, callback) => {
+      try {
+        const sources = await desktopCapturer.getSources({ types: ['screen'] });
+        if (sources.length) {
+          callback({ video: sources[0] });
+        } else {
+          callback({});
+        }
+      } catch {
+        callback({});
+      }
+    },
+    { useSystemPicker: true }
+  );
+
   ipcMain.handle('maia:get-identity', () => loadOrCreateIdentity(app.getPath('userData')));
   ipcMain.handle('maia:sign-challenge', (_event, nonce) => signChallenge(app.getPath('userData'), nonce));
 
   ipcMain.handle('maia:get-platform-info', () => ({
     platform: process.platform,
     arch: process.arch,
+    isWayland,
     hasNativeHelper: Boolean(inputBridge?.helperPath),
     permissionWarning: getPermissionWarning(),
   }));
 
   ipcMain.handle('maia:get-screen-sources', async () => {
-    const sources = await desktopCapturer.getSources({
-      types: ['screen'],
-      thumbnailSize: { width: 320, height: 180 },
-    });
-    return sources.map(s => ({ id: s.id, name: s.name }));
+    // On Wayland, screen selection is handled by the OS portal when getDisplayMedia()
+    // is invoked for an accepted session. Calling desktopCapturer.getSources() eagerly
+    // at startup triggers PipeWire thread-loop assertions and unwanted portal prompts.
+    if (isWayland) return [];
+    try {
+      const sources = await desktopCapturer.getSources({
+        types: ['screen'],
+        thumbnailSize: { width: 320, height: 180 },
+      });
+      return sources.map(s => ({ id: s.id, name: s.name }));
+    } catch (err) {
+      console.error('[desktopCapturer] Failed to list screen sources:', err.message);
+      return [];
+    }
   });
 
   ipcMain.on('maia:input-event', (_event, evt) => {

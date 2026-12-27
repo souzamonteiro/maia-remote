@@ -5,6 +5,10 @@ const electronPath = require('electron');
 
 const args = ['.'];
 if (process.platform === 'linux') {
+  const isWayland = process.env.XDG_SESSION_TYPE === 'wayland' || Boolean(process.env.WAYLAND_DISPLAY);
+  if (isWayland) {
+    args.unshift('--ozone-platform-hint=auto', '--enable-features=WaylandWindowDecorations,WebRTCPipeWireCapturer');
+  }
   const sandboxPath = path.join(path.dirname(electronPath), 'chrome-sandbox');
   let needsNoSandbox = true;
   try {

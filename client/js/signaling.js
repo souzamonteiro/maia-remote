@@ -55,7 +55,7 @@ export class SignalingClient {
         this.emit('error', err);
         if (!settled) {
           settled = true;
-          reject(new Error('Failed to connect to signaling server'));
+          reject(new Error(`Failed to connect to signaling server (${this.url})`));
         }
       });
 

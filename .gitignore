@@ -1,5 +1,6 @@
 node_modules/
 .env
+bin/server.conf
 *.log
 desktop/dist/
 native/bin/
