@@ -99,6 +99,16 @@ The launcher uses `bin\win32\maia-input-helper.exe` when present and automatical
 
 ### macOS
 
+**The 0.1.0 Mac packages are test builds without an Apple Developer ID signature or notarization.** If the archive opens but macOS refuses to run the application, keep Gatekeeper enabled. For development, use the source launcher below.
+
+Double-click [verificar-macos.command](bin/verificar-macos.command) in a checkout to check all four archives, or run the following from the repository root to check a particular download:
+
+```bash
+./bin/verificar-macos.command "$HOME/Downloads/Maia Remote-0.1.0-arm64.dmg"
+```
+
+The check compares SHA-256 hashes, tests the archive and, if present, checks the signature of `/Applications/Maia Remote.app`. A 134-byte file is a Git LFS pointer. Use the [direct downloads](#downloads) or, with Git LFS installed, run `git lfs pull --include="desktop/dist/macos/*"`.
+
 In `desktop/dist/macos/`, choose `Maia Remote-0.1.0-arm64.dmg` for Apple Silicon or `Maia Remote-0.1.0.dmg` for Intel. Open the DMG, drag **Maia Remote** to **Applications**, eject the disk image, and launch the installed app. Local builds may be unsigned. Verify the source and signature before granting screen or control access.
 
 To build a local **Maia Remote.app**, quit any running development instance and double-click `bin/maia-remote-macos.command` in Finder. This requires Node.js 22+ with npm. It builds for the current architecture, bundles the public Maia server URL, and opens the app. For subsequent launches, open the app under `desktop/dist/local-mac/mac*/` directly. To use a different server, pass its WebSocket URL as the first argument to the command. An existing user profile server configuration takes precedence over the bundled default.
