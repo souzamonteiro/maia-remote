@@ -2,7 +2,7 @@
 
 Cross-platform, lightweight remote desktop access built on WebRTC, reusing the signaling and real-time communication architecture of **Maia Meet**.
 
-**[Install the server](#install-server)** · **[Update the server](#update-server)** · [Install the desktop client](#1-installing-on-client-machines-end-users)
+**[Download installers](#downloads)** · **[Install the server](#install-server)** · **[Update the server](#update-server)** · [Install the desktop client](#1-installing-on-client-machines-end-users)
 
 - [Technical & Commercial Proposal](docs/Proposal.md)
 - [WebSocket & DataChannel Protocol](docs/PROTOCOL.md)
@@ -27,38 +27,58 @@ Maia Remote has three parts:
 
 ## 1. Installing on Client Machines (End Users)
 
-Client machines **do not need to compile anything**. Prebuilt native input helpers for Linux (X11 + Wayland), Windows (`.exe` + `.ps1` fallback), and macOS (Universal binary + `.jxa` fallback) are tracked directly in [`bin/`](bin/README.md).
+<a id="downloads"></a>
 
-### Prerequisites
+### Download Maia Remote 0.1.0
 
-- If running via the `.deb` / `.AppImage` / `.exe` / `.dmg` standalone installer: **no Node.js required**.
-- If running directly from the repository (`./bin/maia-remote.sh` or `bin\maia-remote.bat`): **Node.js 22+**.
+Choose your operating system below. The packaged apps include the desktop runtime and connect to `wss://remote.maiaplatform.org/ws` by default. No Git, Node.js or build tools are required for direct downloads.
+
+| Platform | Installer | Portable or ZIP |
+| --- | --- | --- |
+| Ubuntu / Debian x86-64 | [DEB](https://raw.githubusercontent.com/souzamonteiro/maia-remote/main/desktop/dist/maia-remote-desktop_0.1.0_amd64.deb) | [AppImage](https://media.githubusercontent.com/media/souzamonteiro/maia-remote/main/desktop/dist/Maia%20Remote-0.1.0.AppImage) |
+| Windows x64 | [Setup.exe](https://media.githubusercontent.com/media/souzamonteiro/maia-remote/main/desktop/dist/windows/Maia%20Remote%20Setup%200.1.0.exe) | [Portable EXE](https://media.githubusercontent.com/media/souzamonteiro/maia-remote/main/desktop/dist/windows/Maia%20Remote%200.1.0.exe) |
+| macOS Apple Silicon | [DMG](https://media.githubusercontent.com/media/souzamonteiro/maia-remote/main/desktop/dist/macos/Maia%20Remote-0.1.0-arm64.dmg) | [ZIP](https://media.githubusercontent.com/media/souzamonteiro/maia-remote/main/desktop/dist/macos/Maia%20Remote-0.1.0-arm64-mac.zip) |
+| macOS Intel | [DMG](https://media.githubusercontent.com/media/souzamonteiro/maia-remote/main/desktop/dist/macos/Maia%20Remote-0.1.0.dmg) | [ZIP](https://media.githubusercontent.com/media/souzamonteiro/maia-remote/main/desktop/dist/macos/Maia%20Remote-0.1.0-mac.zip) |
+
+[Browse the installation files](desktop/dist/) · [SHA-256 checksums](desktop/dist/SHA256SUMS.txt)
+
+### Installing from a Git checkout
+
+Run the commands below from the **repository root**. For a new checkout, run `git clone https://github.com/souzamonteiro/maia-remote.git` and then `cd maia-remote`. For an existing checkout, run `git pull --ff-only` first.
+
+The **DEB is stored directly in Git**. The other seven packages use Git LFS. If you cloned without Git LFS and need those packages, install Git LFS, then run `git lfs install --local` and `git lfs pull`. You can also download just one file from the table above. A small text file starting with `version https://git-lfs.github.com/spec/v1` is a pointer.
 
 ### Linux
 
-#### Option A — Standalone Package (`.deb` or `.AppImage`)
+#### Option A — Standalone package
 
-1. Download the `.deb` or `.AppImage` from [GitHub Releases](https://github.com/souzamonteiro/maia-remote/releases) (or build locally in [Section 3](#3-building-from-source-maintainers--developers)).
-2. Install the `.deb` on Ubuntu/Debian:
-   ```bash
-   sudo apt install --reinstall ./maia-remote-desktop_*_amd64.deb
-   ```
-   Or run the `.AppImage` directly:
-   ```bash
-   chmod +x "Maia Remote-"*.AppImage
-   ./"Maia Remote-"*.AppImage
-   ```
-3. Launch **Maia Remote** from your application menu, or from a terminal pointing to your signaling server:
-   ```bash
-   maia-remote-desktop --server=wss://your-server.example.com/ws
-   ```
+Install or update from the repository root on Ubuntu or Debian:
 
-#### Option B — Run Directly from the Repository (No C++ Compilation)
+```bash
+sudo apt install --reinstall ./desktop/dist/maia-remote-desktop_0.1.0_amd64.deb
+```
+
+If you downloaded just the DEB, open a terminal in the folder containing the file and run:
+
+```bash
+sudo apt install --reinstall ./maia-remote-desktop_0.1.0_amd64.deb
+```
+
+Launch **Maia Remote** from the applications menu. To run the AppImage from a checkout with Git LFS:
+
+```bash
+chmod +x "./desktop/dist/Maia Remote-0.1.0.AppImage"
+"./desktop/dist/Maia Remote-0.1.0.AppImage"
+```
+
+#### Option B — Run directly from source
+
+The source launchers require Node.js 22+ and npm. Native helpers are included in [bin/](bin/README.md).
 
 ```bash
 git clone https://github.com/souzamonteiro/maia-remote.git
 cd maia-remote
-./bin/maia-remote.sh wss://your-server.example.com/ws
+./bin/maia-remote.sh wss://remote.maiaplatform.org/ws
 ```
 
 On GNOME Wayland, select the entire monitor in the system picker. When control is enabled, approve the separate remote input prompt after the video starts. Ending the session closes the input helper. Reconnect if you declined control.
@@ -67,26 +87,26 @@ The launcher uses the checkout's `desktop/`, `client/` and `bin/linux/` files. R
 
 ### Windows
 
-Run **Maia Remote Setup** to install the application with a Start menu entry and a desktop shortcut. Remove it from **Settings → Apps → Installed apps**. The separate portable executable does not install shortcuts.
+From a checkout, open `desktop/dist/windows/Maia Remote Setup 0.1.0.exe`. Run **Maia Remote Setup** to install the application with a Start menu entry and a desktop shortcut. Remove it from **Settings → Apps → Installed apps**. The separate portable executable does not install shortcuts.
 
-Double-click `bin\maia-remote.bat`, or run from PowerShell / Command Prompt:
+To run from source with Node.js 22+, double-click `bin\maia-remote.bat`, or run from PowerShell / Command Prompt:
 
 ```powershell
-.\bin\maia-remote.bat wss://your-server.example.com/ws
+.\bin\maia-remote.bat wss://remote.maiaplatform.org/ws
 ```
 
 The launcher uses `bin\win32\maia-input-helper.exe` when present and automatically falls back to the zero-compile Win32 `SendInput` helper (`bin\win32\maia-input-helper.ps1`).
 
 ### macOS
 
-Open the DMG for your Mac (Intel or Apple Silicon), drag **Maia Remote** to **Applications**, eject the disk image, and launch the installed app. Local builds may be unsigned. Verify the source and signature before granting screen or control access.
+In `desktop/dist/macos/`, choose `Maia Remote-0.1.0-arm64.dmg` for Apple Silicon or `Maia Remote-0.1.0.dmg` for Intel. Open the DMG, drag **Maia Remote** to **Applications**, eject the disk image, and launch the installed app. Local builds may be unsigned. Verify the source and signature before granting screen or control access.
 
 To build a local **Maia Remote.app**, quit any running development instance and double-click `bin/maia-remote-macos.command` in Finder. This requires Node.js 22+ with npm. It builds for the current architecture, bundles the public Maia server URL, and opens the app. For subsequent launches, open the app under `desktop/dist/local-mac/mac*/` directly. To use a different server, pass its WebSocket URL as the first argument to the command. An existing user profile server configuration takes precedence over the bundled default.
 
 For development, launch Electron directly from the repository. When using an integrated terminal, check the application named in the macOS permission dialog before granting access.
 
 ```bash
-./bin/maia-remote.sh wss://your-server.example.com/ws
+./bin/maia-remote.sh wss://remote.maiaplatform.org/ws
 ```
 
 Enable **Screen Recording** and **Accessibility** permissions in **System Settings → Privacy & Security** so remote viewing and mouse/keyboard control work.
@@ -102,7 +122,7 @@ To avoid typing the server URL every time:
 
 - **Repository launchers (`bin/maia-remote.sh` / `bin/maia-remote.bat`):** copy `bin/server.conf.example` to `bin/server.conf` and set:
   ```dotenv
-  MAIA_REMOTE_SERVER=wss://your-server.example.com/ws
+  MAIA_REMOTE_SERVER=wss://remote.maiaplatform.org/ws
   ```
 - **Installed desktop app (`.deb` / `.AppImage`):** create `~/.config/maia-remote-desktop/server.conf` with the same `MAIA_REMOTE_SERVER=...` line, or launch with `--server=wss://...`.
 
@@ -246,7 +266,7 @@ npm --prefix desktop install
 npm --prefix desktop run build:linux
 ```
 
-The generated installers are written to `desktop/dist/`:
+Local builds replace the tracked Linux packages in `desktop/dist/`. Review binary changes before committing and refresh `SHA256SUMS.txt` when updating the distribution.
 - `desktop/dist/maia-remote-desktop_0.1.0_amd64.deb`
 - `desktop/dist/Maia Remote-0.1.0.AppImage`
 
@@ -266,7 +286,7 @@ Multi-OS installers (Linux, Windows, macOS) are also built automatically by `.gi
   - Verify `bin/linux/maia-input-helper-x11` and `bin/linux/maia-input-helper-wayland` are executable (`chmod +x bin/linux/*`).
   - On Wayland, confirm you accepted the OS RemoteDesktop permission prompt.
 - **Desktop app connects to `127.0.0.1:3091` instead of your remote server:**
-  - Pass `--server=wss://your-server.example.com/ws`, set `MAIA_REMOTE_SERVER`, or configure `bin/server.conf` / `~/.config/maia-remote-desktop/server.conf`.
+  - Pass `--server=wss://remote.maiaplatform.org/ws`, set `MAIA_REMOTE_SERVER`, or configure `bin/server.conf` / `~/.config/maia-remote-desktop/server.conf`.
 - **WebRTC fails across corporate networks / strict NATs:**
   - Configure a `coturn` TURN server and set `ICE_SERVERS` in `/etc/maia-remote/remote.env` (see [`deploy/README.md`](deploy/README.md)).
 

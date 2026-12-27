@@ -2,8 +2,20 @@ node_modules/
 .env
 bin/server.conf
 *.log
-desktop/dist/
 native/bin/
 *.exe
 !bin/**/*.exe
 .DS_Store
+
+# Keep packaged desktop downloads, excluding build intermediates and local test archives.
+desktop/dist/*
+!desktop/dist/*.deb
+!desktop/dist/*.AppImage
+!desktop/dist/SHA256SUMS.txt
+!desktop/dist/windows/
+!desktop/dist/macos/
+desktop/dist/windows/*
+desktop/dist/macos/*
+!desktop/dist/windows/*.exe
+!desktop/dist/macos/*.dmg
+!desktop/dist/macos/*.zip
