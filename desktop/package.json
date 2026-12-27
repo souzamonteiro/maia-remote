@@ -76,6 +76,10 @@
         }
       ]
     },
+    "deb": {
+      "afterInstall": "build/deb/postinst.tpl",
+      "afterRemove": "build/deb/postrm.tpl"
+    },
     "linux": {
       "category": "Network;RemoteAccess",
       "icon": "build/icons",

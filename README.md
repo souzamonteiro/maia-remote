@@ -282,6 +282,8 @@ Multi-OS installers (Linux, Windows, macOS) are also built automatically by `.gi
 
 ## Troubleshooting
 
+- **Ubuntu shows a crash report when opening Maia Remote from the applications menu.** If `journalctl -b -g setuid_sandbox_host` shows a sandbox configuration error, reinstall the updated DEB from the repository root with `sudo apt install --reinstall ./desktop/dist/maia-remote-desktop_0.1.0_amd64.deb`. On Ubuntu 24.04 the installer loads an AppArmor profile for `/opt/Maia Remote/maia-remote-desktop`. Test the menu entry with `gtk-launch maia-remote-desktop`. Keep the Chromium sandbox and system-wide AppArmor settings enabled.
+
 - **Server connects, screen shares, but mouse/keyboard do not respond on Linux:**
   - Verify `bin/linux/maia-input-helper-x11` and `bin/linux/maia-input-helper-wayland` are executable (`chmod +x bin/linux/*`).
   - On Wayland, confirm you accepted the OS RemoteDesktop permission prompt.
