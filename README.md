@@ -2,6 +2,8 @@
 
 Cross-platform, lightweight remote desktop access built on WebRTC, reusing the signaling and real-time communication architecture of **Maia Meet**.
 
+**[Install the server](#install-server)** · **[Update the server](#update-server)** · [Install the desktop client](#1-installing-on-client-machines-end-users)
+
 - [Technical & Commercial Proposal](docs/Proposal.md)
 - [WebSocket & DataChannel Protocol](docs/PROTOCOL.md)
 - [Prebuilt Native Helpers & Launchers (`bin/`)](bin/README.md)
@@ -110,9 +112,78 @@ Open your signaling server URL in any modern browser (default local URL: `http:/
 
 ---
 
+<a id="install-server"></a>
+
 ## 2. Installing the Signaling Server
 
-Requires **Node.js 22+** (`node -v`).
+Use `deploy/install.sh` on the Ubuntu or Debian machine that runs the signaling service and hosts the web controller. The `.deb` installs only the desktop application. The server can run without a graphical desktop.
+
+### First installation with systemd
+
+Install Git, curl, npm and Node.js 22 or newer. The systemd service runs `/usr/bin/node`, so check that binary even if your shell uses a different Node.js version.
+
+```bash
+/usr/bin/node --version
+sudo npm --version
+git clone https://github.com/souzamonteiro/maia-remote.git
+cd maia-remote
+```
+
+If you already have a checkout, go directly to its root. Choose **one** of the following configurations.
+
+**Maia Edge with a private upstream.** The deployment at `remote.maiaplatform.org` uses the server's VPN address `10.77.0.2`. Replace it with the address assigned to your server if different.
+
+```bash
+sudo bash deploy/install.sh --host 10.77.0.2 --port 3091 --base-path /
+```
+
+Configure Maia Edge to forward HTTPS and WebSocket upgrades for this domain to `http://10.77.0.2:3091`, preserving the request path. The browser opens `https://remote.maiaplatform.org/` and desktop clients connect to `wss://remote.maiaplatform.org/ws`.
+
+**Nginx on the same machine.** Bind to loopback and follow the [Nginx and TLS guide](deploy/README.md).
+
+```bash
+sudo bash deploy/install.sh --host 127.0.0.1 --port 3091 --base-path /
+```
+
+The installer creates the `maia` service account if needed, installs production dependencies, enables `maia-remote.service` at boot and starts it. Configure the reverse proxy and TLS separately.
+
+<a id="update-server"></a>
+
+### Update or reinstall the server
+
+Check for active sessions before updating. Restarting the service disconnects clients. For the Maia Edge deployment, run the following from the existing checkout, adjusting its path if needed.
+
+```bash
+cd ~/projects/maia-remote
+curl -fsS https://remote.maiaplatform.org/health
+```
+
+When `activeSessions` is zero, update the checkout and deploy.
+
+```bash
+git pull --ff-only && sudo bash deploy/install.sh --host 10.77.0.2 --port 3091 --base-path /
+```
+
+Each run copies `server/` and `client/` into a new directory under `/opt/maia-remote/releases/`, updates `/opt/maia-remote/current` and restarts the service. Desktop applications are updated separately.
+
+**Existing settings are preserved.** The installer applies `--host`, `--port` and `--base-path` only when creating `/etc/maia-remote/remote.env`. To change these settings later, edit that file and restart the service.
+
+```bash
+sudoedit /etc/maia-remote/remote.env
+sudo systemctl restart maia-remote
+```
+
+### Verify the deployment
+
+```bash
+systemctl status maia-remote --no-pager
+curl -fsS http://10.77.0.2:3091/health
+curl -fsS https://remote.maiaplatform.org/health
+```
+
+Both endpoints should return JSON with `"status":"ok"`. For local Nginx, use `http://127.0.0.1:3091/health` and your own public domain. If the private check fails, inspect the service logs with `sudo journalctl -u maia-remote -n 50 --no-pager`. If only the public check fails, check DNS, TLS and the proxy route to the upstream.
+
+See the [deployment guide](deploy/README.md) for subpath routing, Docker Compose and TURN.
 
 ### Quick Local Run (Development / LAN Testing)
 
@@ -134,31 +205,6 @@ Then open `http://127.0.0.1:3091/` in your browser or check health with:
 ```bash
 curl -fsS http://127.0.0.1:3091/health
 ```
-
-### Production Installation or Reinstallation on Ubuntu / Debian (`systemd`)
-
-Run the bundled installer script from the repository root:
-
-```bash
-sudo bash deploy/install.sh --host 127.0.0.1 --port 3091 --base-path /
-```
-
-What `deploy/install.sh` does:
-1. Creates the `maia` system user if it does not exist.
-2. Copies `server/` and `client/` into a timestamped directory under `/opt/maia-remote/releases/`.
-3. Installs production npm dependencies (`npm ci --omit=dev`).
-4. Creates `/etc/maia-remote/remote.env` on first install (and **preserves your existing `/etc/maia-remote/remote.env` on reinstalls**).
-5. Updates `/opt/maia-remote/current`, installs `/etc/systemd/system/maia-remote.service`, enables it at boot, and restarts the service.
-
-Verify the running service:
-
-```bash
-systemctl status maia-remote --no-pager
-curl -fsS http://127.0.0.1:3091/health
-journalctl -u maia-remote -n 50 --no-pager
-```
-
-For Nginx reverse proxy, Let's Encrypt HTTPS, subpath routing (`/maia-remote/`), Docker Compose, and `coturn` TURN relay setup, see [`deploy/README.md`](deploy/README.md).
 
 ---
 
