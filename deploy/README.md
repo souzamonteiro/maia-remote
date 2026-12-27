@@ -27,9 +27,15 @@ Or for subpath routing under Maia Apps (`/maia-remote/`):
 sudo bash deploy/install.sh --host 127.0.0.1 --port 3091 --base-path /maia-remote/
 ```
 
-## 2. Nginx Reverse Proxy
+## 2. VPS Nginx + HTTPS (Certbot)
 
-Generate the Nginx `location` snippet matching your `.env` (or `/etc/maia-remote/remote.env`):
+On the VPS (`10.77.0.1`), run [install-vps.sh](install-vps.sh) (make sure `nginx` and `certbot` are installed and DNS for `remote.maiaplatform.org` points to the VPS):
+
+```bash
+sudo bash deploy/install-vps.sh --domain remote.maiaplatform.org --upstream 10.77.0.2:3091 --email admin@maiaplatform.org
+```
+
+Or generate just the Nginx `location` snippet matching your `.env`:
 
 ```bash
 node --env-file=.env deploy/render-nginx.mjs | sudo tee /etc/nginx/maia-remote-location.conf
