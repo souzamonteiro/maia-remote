@@ -99,7 +99,8 @@ function createWindow() {
   mainWindow.loadFile(indexPath, serverUrl ? { query: { server: serverUrl } } : undefined);
 
   mainWindow.on('closed', () => {
-    inputBridge?.releaseAllKeys();
+    sessionActive = false;
+    inputBridge?.dispose();
     mainWindow = null;
   });
 }
@@ -145,7 +146,7 @@ app.whenReady().then(() => {
   localAudit = new LocalAuditLogger(app.getPath('userData'));
   trustedPeers = new TrustedPeersStore(app.getPath('userData'));
 
-  session.defaultSession.setDisplayMediaRequestHandler(
+  if (!isWayland) session.defaultSession.setDisplayMediaRequestHandler(
     async (_request, callback) => {
       try {
         const sources = await desktopCapturer.getSources({ types: ['screen'] });
@@ -204,7 +205,7 @@ app.whenReady().then(() => {
     if (sessionActive) {
       inputBridge?.ensureStarted();
     } else {
-      inputBridge?.releaseAllKeys();
+      inputBridge?.dispose();
     }
   });
 

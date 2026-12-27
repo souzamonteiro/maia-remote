@@ -103,22 +103,32 @@ class NativeInputBridge {
   ensureStarted() {
     if (this.proc || !this.launch) return Boolean(this.proc);
     console.log('[input-helper] Starting:', this.launch.helperPath);
-    this.proc = spawn(this.launch.command, this.launch.args, {
+    const proc = spawn(this.launch.command, this.launch.args, {
       stdio: ['pipe', 'ignore', 'pipe'],
       windowsHide: true,
     });
-    this.proc.stderr.on('data', chunk => {
+    this.proc = proc;
+    const failed = err => {
+      console.error('[input-helper]', err.message);
+      if (this.proc === proc) {
+        this.proc = null;
+        proc.kill();
+      }
+    };
+    proc.on('error', failed);
+    proc.stdin.on('error', failed);
+    proc.stderr.on('data', chunk => {
       console.error('[input-helper]', chunk.toString().trim());
     });
-    this.proc.on('exit', (code, signal) => {
+    proc.on('exit', (code, signal) => {
       console.error(`[input-helper] Exited (code=${code}, signal=${signal})`);
-      this.proc = null;
+      if (this.proc === proc) this.proc = null;
     });
     return true;
   }
 
   writeCommand(line) {
-    if (!this.ensureStarted()) return false;
+    // A denied portal request must not reopen on every pointer event.
     if (this.proc && this.proc.stdin.writable) {
       this.proc.stdin.write(`${line}\n`);
       return true;
@@ -174,7 +184,11 @@ class NativeInputBridge {
   dispose() {
     this.releaseAllKeys();
     if (this.proc) {
-      this.proc.kill();
+      const proc = this.proc;
+      proc.stdin.end();
+      // Give the helper time to release held keys. A portal prompt can block stdin.
+      const timer = setTimeout(() => proc.kill(), 500);
+      proc.once('exit', () => clearTimeout(timer));
       this.proc = null;
     }
   }

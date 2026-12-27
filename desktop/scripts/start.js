@@ -5,10 +5,6 @@ const electronPath = require('electron');
 
 const args = ['.'];
 if (process.platform === 'linux') {
-  const isWayland = process.env.XDG_SESSION_TYPE === 'wayland' || Boolean(process.env.WAYLAND_DISPLAY);
-  if (isWayland) {
-    args.unshift('--ozone-platform-hint=auto', '--enable-features=WaylandWindowDecorations,WebRTCPipeWireCapturer');
-  }
   const sandboxPath = path.join(path.dirname(electronPath), 'chrome-sandbox');
   let needsNoSandbox = true;
   try {
@@ -24,5 +20,11 @@ if (process.platform === 'linux') {
   }
 }
 
-const child = spawn(electronPath, args, { stdio: 'inherit' });
-child.on('exit', code => process.exit(code ?? 0));
+// IDE terminals may otherwise start Electron as a plain Node process.
+const env = { ...process.env };
+delete env.ELECTRON_RUN_AS_NODE;
+const child = spawn(electronPath, args, { stdio: 'inherit', env });
+child.on('exit', (code, signal) => {
+  if (signal) console.error('[Maia Remote] Electron exited with', signal);
+  process.exit(code ?? 1);
+});

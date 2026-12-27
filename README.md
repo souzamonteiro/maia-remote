@@ -59,7 +59,9 @@ cd maia-remote
 ./bin/maia-remote.sh wss://your-server.example.com/ws
 ```
 
-> **Wayland note:** Both `maia-input-helper-x11` and `maia-input-helper-wayland` are included in `bin/linux/`. On Wayland sessions (such as Ubuntu 24.04 GNOME), the desktop environment will ask you once to approve remote input via the `xdg-desktop-portal` RemoteDesktop dialog.
+On GNOME Wayland, select the entire monitor in the system picker. When control is enabled, approve the separate remote input prompt after the video starts. Ending the session closes the input helper. Reconnect if you declined control.
+
+The launcher uses the checkout's `desktop/`, `client/` and `bin/linux/` files. Restart it after updating the checkout on each computer. Installing a Debian package updates the application launched from the menu or with `maia-remote-desktop`. Rebuild it with `npm --prefix desktop run build:linux` after changing the client. The signaling service and hosted web client have their own installer, `deploy/install.sh`.
 
 ### Windows
 

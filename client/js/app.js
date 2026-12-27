@@ -77,6 +77,7 @@ function getSignalingUrl() {
 
 const signaling = new SignalingClient(getSignalingUrl());
 let isWayland = false;
+let hostRtcConfig;
 let currentSession = null;
 let peerSession = null;
 let localStream = null;
@@ -159,14 +160,34 @@ function cleanupSession() {
   desktopApi?.setSessionActive?.(false);
 }
 
-async function captureDesktopScreen() {
-  if (isWayland) {
-    return navigator.mediaDevices.getDisplayMedia({
-      audio: false,
-      video: { frameRate: { ideal: 30, max: 60 } },
+// Electron can return a live track before the Wayland picker is accepted.
+// Do not authorize input or negotiate WebRTC until the first video frame.
+async function waitForScreenFrame(stream) {
+  const video = document.createElement('video');
+  const track = stream.getVideoTracks()[0];
+  video.muted = true;
+  let timeout;
+  try {
+    await new Promise((resolve, reject) => {
+      const cancel = () => reject(new Error('Screen sharing cancelled'));
+      if (!track || track.readyState === 'ended') return cancel();
+      track.onended = cancel;
+      video.onloadeddata = resolve;
+      timeout = setTimeout(() => reject(new Error('Screen selection timed out')), 90000);
+      video.srcObject = stream;
+      video.play().catch(reject);
     });
+  } finally {
+    clearTimeout(timeout);
+    if (track) track.onended = null;
+    video.srcObject = null;
   }
-  const sources = await desktopApi.getScreenSources();
+}
+
+async function captureDesktopScreen() {
+  // PipeWire opens the system picker when the stream starts. Enumerating
+  // sources first would start and tear down a second capture in Electron.
+  const sources = isWayland ? [{ id: 'screen:0:0' }] : await desktopApi.getScreenSources();
   if (!sources.length) {
     return navigator.mediaDevices.getDisplayMedia({
       audio: false,
@@ -296,9 +317,12 @@ async function init() {
     }
   }
 
+  let startingHost = false;
   startAuthorizedHostSession = async (req, granted, autoAuthorized = false) => {
     try {
+      startingHost = true;
       localStream = await captureDesktopScreen();
+      if (isWayland) await waitForScreenFrame(localStream);
       const res = await signaling.request('session.authorize', {
         sessionId: req.sessionId,
         accepted: true,
@@ -306,7 +330,10 @@ async function init() {
       });
 
       currentSession = { id: req.sessionId, role: 'host' };
-      desktopApi?.setSessionActive?.(true);
+      desktopApi?.setSessionActive?.(Boolean(granted.controlInput));
+      localStream.getVideoTracks()[0].addEventListener('ended', () => {
+        if (currentSession?.id === req.sessionId) handleDisconnect();
+      }, { once: true });
       desktopApi?.logAudit?.(autoAuthorized ? 'session.auto_authorized' : 'session.started', {
         sessionId: req.sessionId,
         controllerAddress: req.controllerAddress,
@@ -324,6 +351,7 @@ async function init() {
         signaling,
         sessionId: res.payload.sessionId,
         role: 'host',
+        rtcConfig: hostRtcConfig,
         onInputMessage: msg => {
           if (granted.controlInput) {
             desktopApi?.sendInputEvent?.(msg);
@@ -347,13 +375,26 @@ async function init() {
       await peerSession.startAsHost(localStream, { enableTransfer: granted.transferFiles });
       await peerSession.applyQualityPreset(el.qualitySelect?.value || 'balanced');
     } catch (err) {
-      setStatus(`Failed to start host session: ${err.message}`, 'error');
+      try {
+        if (currentSession?.id === req.sessionId) {
+          signaling.send('session.end', { sessionId: req.sessionId });
+        } else {
+          signaling.request('session.authorize', { sessionId: req.sessionId, accepted: false }).catch(() => {});
+        }
+      } catch { /* Signaling disconnected. */ }
+      setStatus(`Failed to start host session: ${err.name}: ${err.message}`, 'error');
       cleanupSession();
+    } finally {
+      startingHost = false;
     }
-  }
+  };
 
   signaling.on('session.incoming', async payload => {
     if (!isDesktop) return;
+    if (startingHost || currentSession || pendingIncoming) {
+      signaling.request('session.authorize', { sessionId: payload.sessionId, accepted: false }).catch(() => {});
+      return;
+    }
     desktopApi?.logAudit?.('session.incoming', {
       sessionId: payload.sessionId,
       controllerName: payload.controllerName,
@@ -426,7 +467,8 @@ async function init() {
     });
   });
 
-  signaling.on('session.closed', () => {
+  signaling.on('session.closed', payload => {
+    if (currentSession && currentSession.id !== payload.sessionId) return;
     setStatus('Session ended.');
     cleanupSession();
   });
@@ -456,6 +498,7 @@ async function init() {
       signature,
     });
 
+    hostRtcConfig = res.payload.rtcConfig;
     el.connectionDot.className = 'brand-dot online';
     el.serverStatus.textContent = 'Connected';
 
