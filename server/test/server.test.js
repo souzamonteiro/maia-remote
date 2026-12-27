@@ -149,6 +149,12 @@ test('session authorization and WebRTC signaling flow', async t => {
   assert.equal(incoming.type, 'session.incoming');
   assert.equal(incoming.payload.sessionId, sessionId);
 
+  const other = await connectWs(srv.wsUrl);
+  t.after(() => other.close());
+  await other.rpc('device.register', { displayName: 'Second', mode: 'controller' });
+  const trySecond = () => other.rpc('session.request', { targetAddress: hostReg.payload.address });
+  assert.equal((await trySecond()).payload.code, 409);
+
   // Security check: WebRTC signaling must be rejected before host authorizes session
   const prematureOffer = await hostWs.rpc('webrtc.offer', {
     sessionId,
@@ -169,6 +175,10 @@ test('session authorization and WebRTC signaling flow', async t => {
   assert.equal(accepted.type, 'session.accepted');
   assert.equal(accepted.payload.sessionId, sessionId);
 
+  assert.equal((await trySecond()).payload.code, 409);
+  other.close();
+  await once(other, 'close');
+
   // Now WebRTC offer relays cleanly
   hostWs.send(
     JSON.stringify({
@@ -186,6 +196,10 @@ test('session authorization and WebRTC signaling flow', async t => {
   assert.equal(endRes.type, 'session.closed');
   const hostClosed = await hostWs.nextMessage();
   assert.equal(hostClosed.type, 'session.closed');
+  assert.equal(hostClosed.payload.sessionId, sessionId);
+  const retry = await ctrlWs.rpc('session.request', { targetAddress: hostReg.payload.address });
+  assert.equal(retry.type, 'session.pending');
+  assert.equal((await hostWs.nextMessage()).payload.sessionId, retry.payload.sessionId);
 });
 
 test('host declining session notifies controller', async t => {

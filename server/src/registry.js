@@ -73,6 +73,13 @@ export class DeviceRegistry {
     return this.byAddress.get(normalized) || null;
   }
 
+  isBusy(deviceId) {
+    for (const session of this.sessions.values()) {
+      if (session.hostId === deviceId || session.controllerId === deviceId) return true;
+    }
+    return false;
+  }
+
   createSession({ controller, host, permissions }) {
     const sessionId = randomUUID();
     const session = {

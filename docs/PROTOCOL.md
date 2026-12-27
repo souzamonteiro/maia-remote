@@ -21,6 +21,8 @@ All WebSocket messages are JSON objects with `version: 1`:
    - Server responds with `device.registered`: `{ deviceId, address, formattedAddress, verified, rtcConfig }`.
 
 ### Session Setup & Authorization
+Each device can participate in one pending or active session at a time. A competing request returns error code `409` without notifying the busy device. Clients ignore closure notifications for unrelated session IDs.
+
 1. **Controller -> Server (`session.request`):** `{ "targetAddress": "482719305", "permissions": { "viewScreen": true, "controlInput": true, "transferFiles": false } }`
 2. **Server -> Controller (`session.pending`):** `{ sessionId, hostAddress, hostName }`
 3. **Server -> Host (`session.incoming`):** `{ sessionId, controllerId, controllerAddress, controllerName, controllerPlatform, controllerVerified, controllerFingerprint, requestedPermissions }`

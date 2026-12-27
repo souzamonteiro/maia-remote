@@ -84,6 +84,7 @@ let localStream = null;
 let inputController = null;
 let rightClickArmed = false;
 let pendingIncoming = null;
+let hostAttempt = null;
 let startAuthorizedHostSession = null;
 
 function formatTelemetry({ rttMs, fps, width, height, mbps }) {
@@ -138,6 +139,10 @@ function setStatus(text, type = '') {
 }
 
 function cleanupSession() {
+  hostAttempt?.abort();
+  hostAttempt = null;
+  pendingIncoming = null;
+  el.authModal.hidden = true;
   inputController?.dispose();
   inputController = null;
   rightClickArmed = false;
@@ -162,7 +167,7 @@ function cleanupSession() {
 
 // Electron can return a live track before the Wayland picker is accepted.
 // Do not authorize input or negotiate WebRTC until the first video frame.
-async function waitForScreenFrame(stream) {
+async function waitForScreenFrame(stream, signal) {
   const video = document.createElement('video');
   const track = stream.getVideoTracks()[0];
   video.muted = true;
@@ -171,6 +176,7 @@ async function waitForScreenFrame(stream) {
     await new Promise((resolve, reject) => {
       const cancel = () => reject(new Error('Screen sharing cancelled'));
       if (!track || track.readyState === 'ended') return cancel();
+      signal.addEventListener('abort', cancel, { once: true });
       track.onended = cancel;
       video.onloadeddata = resolve;
       timeout = setTimeout(() => reject(new Error('Screen selection timed out')), 90000);
@@ -179,7 +185,10 @@ async function waitForScreenFrame(stream) {
     });
   } finally {
     clearTimeout(timeout);
-    if (track) track.onended = null;
+    if (track) {
+      signal.removeEventListener('abort', track.onended);
+      track.onended = null;
+    }
     video.srcObject = null;
   }
 }
@@ -317,18 +326,27 @@ async function init() {
     }
   }
 
-  let startingHost = false;
   startAuthorizedHostSession = async (req, granted, autoAuthorized = false) => {
+    if (pendingIncoming !== req || hostAttempt) return;
+    const attempt = new AbortController();
+    hostAttempt = attempt;
     try {
-      startingHost = true;
-      localStream = await captureDesktopScreen();
-      if (isWayland) await waitForScreenFrame(localStream);
+      const stream = await captureDesktopScreen();
+      if (attempt.signal.aborted) {
+        for (const track of stream.getTracks()) track.stop();
+        return;
+      }
+      localStream = stream;
+      if (isWayland) await waitForScreenFrame(stream, attempt.signal);
+      if (attempt.signal.aborted) return;
       const res = await signaling.request('session.authorize', {
         sessionId: req.sessionId,
         accepted: true,
         permissions: granted,
       });
 
+      if (attempt.signal.aborted) return;
+      pendingIncoming = null;
       currentSession = { id: req.sessionId, role: 'host' };
       desktopApi?.setSessionActive?.(Boolean(granted.controlInput));
       localStream.getVideoTracks()[0].addEventListener('ended', () => {
@@ -373,8 +391,10 @@ async function init() {
       });
 
       await peerSession.startAsHost(localStream, { enableTransfer: granted.transferFiles });
+      if (attempt.signal.aborted) return;
       await peerSession.applyQualityPreset(el.qualitySelect?.value || 'balanced');
     } catch (err) {
+      if (attempt.signal.aborted) return;
       try {
         if (currentSession?.id === req.sessionId) {
           signaling.send('session.end', { sessionId: req.sessionId });
@@ -385,16 +405,17 @@ async function init() {
       setStatus(`Failed to start host session: ${err.name}: ${err.message}`, 'error');
       cleanupSession();
     } finally {
-      startingHost = false;
+      if (hostAttempt === attempt) hostAttempt = null;
     }
   };
 
   signaling.on('session.incoming', async payload => {
     if (!isDesktop) return;
-    if (startingHost || currentSession || pendingIncoming) {
-      signaling.request('session.authorize', { sessionId: payload.sessionId, accepted: false }).catch(() => {});
+    if (hostAttempt || currentSession || pendingIncoming || el.connectBtn.disabled) {
+      signaling.request('session.authorize', { sessionId: payload.sessionId, accepted: false, reason: 'Device busy' }).catch(() => {});
       return;
     }
+    pendingIncoming = payload;
     desktopApi?.logAudit?.('session.incoming', {
       sessionId: payload.sessionId,
       controllerName: payload.controllerName,
@@ -403,13 +424,13 @@ async function init() {
 
     if (payload.controllerVerified && payload.controllerFingerprint) {
       const trusted = await desktopApi.findTrustedPeer(payload.controllerFingerprint);
+      if (pendingIncoming !== payload) return;
       if (trusted) {
         await startAuthorizedHostSession(payload, trusted.permissions, true);
         return;
       }
     }
 
-    pendingIncoming = payload;
     el.authRequesterText.textContent = `${payload.controllerName} (${payload.controllerPlatform}) would like to access your computer.`;
     el.grantControlInput.checked = Boolean(payload.requestedPermissions?.controlInput);
     el.grantTransferFiles.checked = Boolean(payload.requestedPermissions?.transferFiles);
@@ -419,6 +440,7 @@ async function init() {
   });
 
   signaling.on('session.rejected', payload => {
+    if (currentSession?.id !== payload.sessionId) return;
     setStatus(`Connection declined: ${payload.reason || 'Rejected by host'}`, 'error');
     el.connectBtn.disabled = false;
     currentSession = null;
@@ -468,7 +490,7 @@ async function init() {
   });
 
   signaling.on('session.closed', payload => {
-    if (currentSession && currentSession.id !== payload.sessionId) return;
+    if (payload.sessionId !== (currentSession?.id ?? pendingIncoming?.sessionId)) return;
     setStatus('Session ended.');
     cleanupSession();
   });
@@ -542,7 +564,7 @@ el.copyAddressBtn.addEventListener('click', async () => {
 el.connectForm.addEventListener('submit', async e => {
   e.preventDefault();
   const targetAddress = el.remoteAddressInput.value.trim();
-  if (!targetAddress) return;
+  if (!targetAddress || pendingIncoming || currentSession || hostAttempt || el.connectBtn.disabled) return;
 
   el.connectBtn.disabled = true;
   setStatus('Sending remote access request...');
@@ -579,7 +601,6 @@ el.declineBtn.addEventListener('click', async () => {
 el.acceptBtn.addEventListener('click', async () => {
   if (!pendingIncoming) return;
   const req = pendingIncoming;
-  pendingIncoming = null;
   el.authModal.hidden = true;
 
   const granted = {

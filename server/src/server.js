@@ -292,6 +292,12 @@ export function createRemoteServer(config = defaultConfig) {
             return;
           }
 
+          // Reserve both peers before notifying the host, including during consent.
+          if (registry.isBusy(host.id) || registry.isBusy(sender.id)) {
+            fail(409, 'Device busy. Wait for the current session to end.');
+            return;
+          }
+
           const session = registry.createSession({
             controller: sender,
             host,
