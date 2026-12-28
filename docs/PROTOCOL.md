@@ -30,6 +30,8 @@ Each device can participate in one pending or active session at a time. A compet
 5. **Server -> Host (`session.started`) & Controller (`session.accepted`):** Transitions session to `active`. If declined, Controller receives `session.rejected`.
 6. **Either Peer -> Server (`session.end`):** `{ sessionId }` — Server closes session and notifies peer (`session.closed`).
 
+Verified controllers can be remembered by fingerprint after authorization. Automatic acceptance requires the host's separate unattended-access setting. Each requested permission must be covered by the saved grant. If a controller asks for fewer permissions, the session receives only that subset.
+
 ### WebRTC Relay (Active Sessions Only)
 - `webrtc.offer`: `{ sessionId, sdp }`
 - `webrtc.answer`: `{ sessionId, sdp }`
@@ -47,6 +49,9 @@ Each device can participate in one pending or active session at a time. A compet
 - `releaseAll`: `{ "kind": "releaseAll" }` (sent on blur or disconnect)
 
 ### `transfer` Channel (Ordered, Optional Permission)
+
+Both peers may send after the authorized channel opens. Version 0.1.1 limits encoded messages to 64,000 UTF-8 bytes and sends files in 12 KiB chunks before base64 encoding. Receivers accept legacy chunks up to 16 KiB. Each direction supports one file at a time, up to 256 MiB, scoped to the session. The receiver checks the declared byte count before download. Clipboard messages carry text only and require an explicit send action.
+
 - `clipboard`: `{ "kind": "clipboard", "text": string }`
 - `fileStart`: `{ "kind": "fileStart", "id": string, "name": string, "total": number }`
 - `fileChunk`: `{ "kind": "fileChunk", "id": string, "data": "<base64>" }`
