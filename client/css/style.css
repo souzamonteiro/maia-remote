@@ -292,6 +292,10 @@ input[type="text"]:focus {
   min-height: 0;
 }
 
+#sessionStatus:empty, #trustedNames:empty { display: none; }
+#sessionStatus { margin: 0; padding: 4px 20px; overflow-wrap: anywhere; }
+#trustedNames { overflow-wrap: anywhere; }
+
 .session-bar {
   display: flex;
   justify-content: space-between;

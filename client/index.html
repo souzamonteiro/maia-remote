@@ -57,6 +57,7 @@
               <input type="checkbox" id="unattendedToggle" />
               <span data-i18n="allowUnattended">Allow unattended access for trusted devices</span>
             </label>
+            <span id="trustedNames" class="label"></span>
             <button class="btn btn-secondary" id="clearTrustedBtn" type="button" hidden>Clear Trusted (0)</button>
           </div>
         </div>
@@ -114,14 +115,15 @@
           <button class="btn btn-secondary" id="rightClickBtn" type="button" data-i18n="rightClickBtn" title="Send right click on next tap">Right Click</button>
           <button class="btn btn-secondary" id="escKeyBtn" type="button" title="Send Escape key">Esc</button>
           <button class="btn btn-secondary" id="ctrlAltDelBtn" type="button" title="Send Ctrl+Alt+Del">Ctrl+Alt+Del</button>
-          <button class="btn btn-secondary" id="syncClipboardBtn" type="button" hidden>Send Clipboard</button>
-          <button class="btn btn-secondary" id="sendFileBtn" type="button" hidden>Send File</button>
+          <button class="btn btn-secondary" id="syncClipboardBtn" data-i18n="sendClipboard" type="button" hidden>Send Clipboard</button>
+          <button class="btn btn-secondary" id="sendFileBtn" data-i18n="sendFile" type="button" hidden>Send File</button>
           <input type="file" id="fileInput" hidden />
           <button class="btn btn-secondary" id="fullscreenBtn" type="button" data-i18n="fullscreenBtn">Fullscreen</button>
           <button class="btn btn-danger" id="disconnectBtn" type="button" data-i18n="disconnectBtn">Disconnect</button>
         </div>
       </div>
 
+      <div id="sessionStatus" role="status" class="status-message"></div>
       <div class="viewport-wrap" id="viewportWrap">
         <video id="remoteVideo" autoplay playsinline muted></video>
         <input
@@ -147,7 +149,7 @@
 
     <footer class="footer">
       <span>Encrypted WebRTC P2P / TURN</span>
-      <span>v0.1.0 &middot; <a href="https://www.maiaplatform.org/" target="_blank" rel="noopener noreferrer">Maia Platform</a></span>
+      <span>v0.1.1 &middot; <a href="https://www.maiaplatform.org/" target="_blank" rel="noopener noreferrer">Maia Platform</a></span>
     </footer>
   </div>
 

@@ -1,5 +1,5 @@
 export class RemotePeerSession {
-  constructor({ signaling, sessionId, role, rtcConfig, onTrack, onInputMessage, onTransferMessage, onStateChange, onStats, onError }) {
+  constructor({ signaling, sessionId, role, rtcConfig, onTrack, onInputMessage, onTransferMessage, onTransferReady, onStateChange, onStats, onError }) {
     this.signaling = signaling;
     this.sessionId = sessionId;
     this.role = role;
@@ -7,6 +7,7 @@ export class RemotePeerSession {
     this.onTrack = onTrack;
     this.onInputMessage = onInputMessage;
     this.onTransferMessage = onTransferMessage;
+    this.onTransferReady = onTransferReady;
     this.onStateChange = onStateChange;
     this.onStats = onStats;
     this.onError = onError || (err => console.error(err));
@@ -81,15 +82,27 @@ export class RemotePeerSession {
   }
 
   attachTransferChannel(channel) {
+    if (!this.onTransferMessage || this.transferChannel || this.closed) {
+      channel.close();
+      return;
+    }
     this.transferChannel = channel;
+    const update = () => {
+      if (!this.closed) this.onTransferReady?.(channel.readyState === 'open');
+    };
+    channel.onopen = channel.onclose = update;
+    channel.onerror = () => {
+      if (!this.closed) this.onError(new Error('File transfer channel failed'));
+    };
     channel.onmessage = event => {
+      if (this.closed) return;
       try {
-        const msg = JSON.parse(event.data);
-        this.onTransferMessage?.(msg);
-      } catch {
-        // Ignore malformed transfer messages
+        this.onTransferMessage(JSON.parse(event.data));
+      } catch (error) {
+        this.onError(error);
       }
     };
+    update();
   }
 
   async startAsHost(localStream, { enableTransfer = false } = {}) {
@@ -189,14 +202,6 @@ export class RemotePeerSession {
     if (this.dataChannel?.readyState === 'open') {
       this.dataChannel.send(JSON.stringify(event));
     }
-  }
-
-  sendTransfer(payload) {
-    if (this.transferChannel?.readyState === 'open') {
-      this.transferChannel.send(JSON.stringify(payload));
-      return true;
-    }
-    return false;
   }
 
   async pollStats() {

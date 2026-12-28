@@ -1,5 +1,12 @@
 const CATALOG = {
   en: {
+    clipboardReceived: 'Clipboard received.',
+    clipboardSent: 'Clipboard sent.',
+    fileReceived: 'Received file',
+    fileSent: 'Sent file',
+    sendClipboard: 'Send Clipboard',
+    sendFile: 'Send File',
+    clearTrusted: 'Clear trusted devices',
     accessibilityPending: 'To allow mouse and keyboard control, enable the app named by macOS in System Settings → Privacy & Security → Accessibility.',
     subtitle: 'Remote access made simple.',
     yourAddress: 'Your Maia Address',
@@ -30,6 +37,13 @@ const CATALOG = {
     acceptBtn: 'Accept',
   },
   pt: {
+    clipboardReceived: 'Texto recebido na área de transferência.',
+    clipboardSent: 'Texto enviado.',
+    fileReceived: 'Arquivo recebido',
+    fileSent: 'Arquivo enviado',
+    sendClipboard: 'Enviar área de transferência',
+    sendFile: 'Enviar arquivo',
+    clearTrusted: 'Limpar dispositivos de confiança',
     accessibilityPending: 'Para liberar mouse e teclado, autorize o aplicativo indicado pelo macOS em Ajustes do Sistema → Privacidade e Segurança → Acessibilidade.',
     subtitle: 'Acesso remoto simples e seguro.',
     yourAddress: 'Seu endereço Maia',
@@ -60,6 +74,13 @@ const CATALOG = {
     acceptBtn: 'Aceitar',
   },
   es: {
+    clipboardReceived: 'Texto recibido en el portapapeles.',
+    clipboardSent: 'Texto enviado.',
+    fileReceived: 'Archivo recibido',
+    fileSent: 'Archivo enviado',
+    sendClipboard: 'Enviar portapapeles',
+    sendFile: 'Enviar archivo',
+    clearTrusted: 'Borrar dispositivos de confianza',
     accessibilityPending: 'Para permitir el control del ratón y teclado, activa la aplicación indicada por macOS en Ajustes del Sistema → Privacidad y seguridad → Accesibilidad.',
     subtitle: 'Acceso remoto simple y seguro.',
     yourAddress: 'Tu dirección Maia',
@@ -90,6 +111,10 @@ const CATALOG = {
     acceptBtn: 'Aceptar',
   },
 };
+
+export function translate(key) {
+  return (CATALOG[document.documentElement.lang] || CATALOG.en)[key];
+}
 
 export function detectLanguage() {
   try {

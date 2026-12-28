@@ -1,6 +1,6 @@
 const path = require('node:path');
 const fs = require('node:fs');
-const { app, BrowserWindow, desktopCapturer, ipcMain, session, systemPreferences, Tray, Menu, nativeImage } = require('electron');
+const { app, BrowserWindow, clipboard, desktopCapturer, ipcMain, session, systemPreferences, Tray, Menu, nativeImage } = require('electron');
 const { loadOrCreateIdentity, signChallenge } = require('./identity');
 const { NativeInputBridge } = require('./input-bridge');
 const { LocalAuditLogger } = require('./local-audit');
@@ -22,9 +22,11 @@ let localAudit = null;
 let trustedPeers = null;
 const { waitForAccessibility } = require('./mac-accessibility');
 let sessionActive = false;
+let transferSession = null;
 let cancelPermissionCheck = null;
 
 function stopControl() {
+  transferSession = null;
   cancelPermissionCheck?.();
   cancelPermissionCheck = null;
   sessionActive = false;
@@ -223,6 +225,20 @@ app.whenReady().then(() => {
       console.warn('[Maia Remote] Waiting for macOS Accessibility permission');
       event.sender.send('maia:accessibility-pending', true);
     }
+  });
+
+  ipcMain.on('maia:transfer-session', (event, id) => {
+    if (event.senderFrame !== mainWindow?.webContents.mainFrame) return;
+    transferSession = typeof id === 'string' && id ? id : null;
+  });
+
+  // Chromium rejects navigator.clipboard.writeText in a background window.
+  ipcMain.handle('maia:write-clipboard', (event, id, text) => {
+    if (event.senderFrame !== mainWindow?.webContents.mainFrame || !transferSession ||
+        id !== transferSession || typeof text !== 'string' || text.length > 64000) {
+      throw new Error('Clipboard transfer unavailable');
+    }
+    clipboard.writeText(text);
   });
 
   ipcMain.on('maia:audit-log', (_event, entry) => {

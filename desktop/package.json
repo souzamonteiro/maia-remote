@@ -1,6 +1,6 @@
 {
   "name": "maia-remote-desktop",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Maia Remote cross-platform desktop application (Windows, macOS, Linux)",
   "author": "Maia Platform <contato@maiaplatform.org>",

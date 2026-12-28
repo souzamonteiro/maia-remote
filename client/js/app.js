@@ -1,7 +1,8 @@
+import { fileReceiver, sendFile, sendMessage } from './transfer.js';
 import { SignalingClient } from './signaling.js';
 import { RemotePeerSession } from './webrtc.js';
 import { attachInputCapture } from './input-capture.js';
-import { detectLanguage, applyTranslations } from './i18n.js';
+import { detectLanguage, applyTranslations, translate } from './i18n.js';
 
 const desktopApi = window.maiaDesktop || null;
 const isDesktop = Boolean(desktopApi);
@@ -29,6 +30,8 @@ const el = {
   reqControlInput: document.getElementById('reqControlInput'),
   reqTransferFiles: document.getElementById('reqTransferFiles'),
   connectBtn: document.getElementById('connectBtn'),
+  sessionStatus: document.getElementById('sessionStatus'),
+  trustedNames: document.getElementById('trustedNames'),
   connectStatus: document.getElementById('connectStatus'),
   recentWrap: document.getElementById('recentWrap'),
   recentList: document.getElementById('recentList'),
@@ -134,7 +137,22 @@ function renderRecentConnections() {
   }
 }
 
+function refreshTrustedUi(state) {
+  if (!state) return;
+  el.unattendedControls.hidden = false;
+  el.unattendedToggle.checked = Boolean(state.unattendedEnabled);
+  const count = state.peers?.length || 0;
+  el.trustedNames.textContent = state.peers.map(peer => peer.displayName).join(', ');
+  el.clearTrustedBtn.hidden = count === 0;
+  el.clearTrustedBtn.textContent = `${translate('clearTrusted')} (${count})`;
+}
+
 function setStatus(text, type = '') {
+  if (!el.sessionView.hidden) {
+    el.sessionStatus.textContent = text;
+    el.sessionStatus.className = `status-message ${type}`;
+    return;
+  }
   el.connectStatus.textContent = text;
   el.connectStatus.className = `status-message ${type}`.trim();
 }
@@ -144,6 +162,8 @@ function cleanupSession() {
   hostAttempt = null;
   pendingIncoming = null;
   el.authModal.hidden = true;
+  el.sessionStatus.textContent = '';
+  el.fileInput.value = '';
   el.accessibilityPending.hidden = true;
   inputController?.dispose();
   inputController = null;
@@ -163,6 +183,7 @@ function cleanupSession() {
   el.syncClipboardBtn.hidden = true;
   el.sendFileBtn.hidden = true;
   el.connectBtn.disabled = false;
+  desktopApi?.setTransferSession?.(null);
   desktopApi?.releaseAllKeys?.();
   desktopApi?.setSessionActive?.(false);
 }
@@ -252,15 +273,6 @@ async function init() {
     challengeNonce = payload?.nonce || null;
   });
 
-  function refreshTrustedUi(state) {
-    if (!state) return;
-    el.unattendedControls.hidden = false;
-    el.unattendedToggle.checked = Boolean(state.unattendedEnabled);
-    const count = state.peers?.length || 0;
-    el.clearTrustedBtn.hidden = count === 0;
-    el.clearTrustedBtn.textContent = `Clear Trusted (${count})`;
-  }
-
   if (isDesktop) {
     el.qualitySelectWrap.hidden = false;
     identity = await desktopApi.getIdentity();
@@ -297,41 +309,47 @@ async function init() {
 
   signaling.on('close', () => {
     el.connectionDot.className = 'brand-dot offline';
+    challengeNonce = null;
     el.serverStatus.textContent = 'Disconnected';
     cleanupSession();
   });
 
-  const incomingFiles = new Map();
-  function handleTransferMessage(msg) {
-    if (!msg || typeof msg !== 'object') return;
-    if (msg.kind === 'clipboard' && typeof msg.text === 'string') {
-      navigator.clipboard?.writeText(msg.text).catch(() => {});
-      setStatus('Clipboard synced from remote peer.', 'ok');
-    } else if (msg.kind === 'fileStart') {
-      incomingFiles.set(msg.id, { name: msg.name || 'download.bin', chunks: [], total: msg.total || 0 });
-    } else if (msg.kind === 'fileChunk') {
-      const entry = incomingFiles.get(msg.id);
-      if (entry && typeof msg.data === 'string') {
-        const bin = Uint8Array.from(atob(msg.data), c => c.charCodeAt(0));
-        entry.chunks.push(bin);
-      }
-    } else if (msg.kind === 'fileEnd') {
-      const entry = incomingFiles.get(msg.id);
-      if (entry) {
-        incomingFiles.delete(msg.id);
-        const blob = new Blob(entry.chunks);
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = entry.name;
-        a.click();
-        URL.revokeObjectURL(url);
-        setStatus(`Received file: ${entry.name}`, 'ok');
-      }
-    }
+  function transfers(sessionId, allowed) {
+    el.syncClipboardBtn.hidden = el.sendFileBtn.hidden = !allowed;
+    el.syncClipboardBtn.disabled = el.sendFileBtn.disabled = true;
+    desktopApi?.setTransferSession?.(allowed ? sessionId : null);
+    if (!allowed) return {};
+    const receive = fileReceiver();
+    const active = () => currentSession?.id === sessionId;
+    return {
+      onTransferReady(ready) {
+        if (active()) el.syncClipboardBtn.disabled = el.sendFileBtn.disabled = !ready;
+      },
+      async onTransferMessage(msg) {
+        if (!active() || !msg || typeof msg !== 'object') return;
+        try {
+          if (msg.kind === 'clipboard' && typeof msg.text === 'string') {
+            if (desktopApi?.writeClipboard) await desktopApi.writeClipboard(sessionId, msg.text);
+            else await navigator.clipboard.writeText(msg.text);
+            if (active()) setStatus(translate('clipboardReceived'), 'ok');
+            return;
+          }
+          const file = receive(msg);
+          if (!file) return;
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(file);
+          a.download = file.name;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+          setStatus(`${translate('fileReceived')} ${file.name}`, 'ok');
+        } catch (err) {
+          if (active()) setStatus(err.message, 'error');
+        }
+      },
+    };
   }
 
-  startAuthorizedHostSession = async (req, granted, autoAuthorized = false) => {
+  startAuthorizedHostSession = async (req, granted, autoAuthorized = false, remember = false) => {
     if (pendingIncoming !== req || hostAttempt) return;
     const attempt = new AbortController();
     hostAttempt = attempt;
@@ -380,11 +398,7 @@ async function init() {
             desktopApi?.sendInputEvent?.(msg);
           }
         },
-        onTransferMessage: msg => {
-          if (granted.transferFiles) {
-            handleTransferMessage(msg);
-          }
-        },
+        ...transfers(req.sessionId, granted.transferFiles),
         onStateChange: state => {
           el.sessionStats.textContent = `ICE: ${state}`;
         },
@@ -397,6 +411,13 @@ async function init() {
 
       await peerSession.startAsHost(localStream, { enableTransfer: granted.transferFiles });
       if (attempt.signal.aborted) return;
+      if (remember) {
+        desktopApi.trustPeer({
+          fingerprint: req.controllerFingerprint,
+          displayName: req.controllerName,
+          permissions: granted,
+        }).then(refreshTrustedUi).catch(err => setStatus(err.message, 'error'));
+      }
       await peerSession.applyQualityPreset(el.qualitySelect?.value || 'balanced');
     } catch (err) {
       if (attempt.signal.aborted) return;
@@ -407,8 +428,8 @@ async function init() {
           signaling.request('session.authorize', { sessionId: req.sessionId, accepted: false }).catch(() => {});
         }
       } catch { /* Signaling disconnected. */ }
-      setStatus(`Failed to start host session: ${err.name}: ${err.message}`, 'error');
       cleanupSession();
+      setStatus(`Failed to start host session: ${err.name}: ${err.message}`, 'error');
     } finally {
       if (hostAttempt === attempt) hostAttempt = null;
     }
@@ -428,10 +449,16 @@ async function init() {
     });
 
     if (payload.controllerVerified && payload.controllerFingerprint) {
-      const trusted = await desktopApi.findTrustedPeer(payload.controllerFingerprint);
+      const trusted = await desktopApi.findTrustedPeer(payload.controllerFingerprint).catch(() => null);
       if (pendingIncoming !== payload) return;
-      if (trusted) {
-        await startAuthorizedHostSession(payload, trusted.permissions, true);
+      const requested = payload.requestedPermissions;
+      if (trusted && requested && (!requested.controlInput || trusted.permissions.controlInput) &&
+          (!requested.transferFiles || trusted.permissions.transferFiles)) {
+        await startAuthorizedHostSession(payload, {
+          viewScreen: true,
+          controlInput: Boolean(requested.controlInput),
+          transferFiles: Boolean(requested.transferFiles),
+        }, true);
         return;
       }
     }
@@ -462,8 +489,6 @@ async function init() {
     el.sessionTitle.textContent = `Connected to ${currentSession.hostAddress}`;
     saveRecentConnection(currentSession.hostAddress, currentSession.hostName);
     const allowTransfer = Boolean(payload.permissions?.transferFiles);
-    el.syncClipboardBtn.hidden = !allowTransfer;
-    el.sendFileBtn.hidden = !allowTransfer;
 
     peerSession = new RemotePeerSession({
       signaling,
@@ -482,7 +507,7 @@ async function init() {
           });
         }
       },
-      onTransferMessage: handleTransferMessage,
+      ...transfers(payload.sessionId, allowTransfer),
       onStateChange: state => {
         el.sessionStats.textContent = `ICE: ${state}`;
       },
@@ -496,8 +521,8 @@ async function init() {
 
   signaling.on('session.closed', payload => {
     if (payload.sessionId !== (currentSession?.id ?? pendingIncoming?.sessionId)) return;
-    setStatus('Session ended.');
     cleanupSession();
+    setStatus('Session ended.');
   });
 
   async function registerDevice() {
@@ -614,26 +639,27 @@ el.acceptBtn.addEventListener('click', async () => {
     transferFiles: el.grantTransferFiles.checked,
   };
 
-  if (isDesktop && el.trustDeviceCheckbox.checked && req.controllerVerified && req.controllerFingerprint) {
-    const state = await desktopApi.trustPeer({
-      fingerprint: req.controllerFingerprint,
-      displayName: req.controllerName,
-      permissions: granted,
-    });
-    refreshTrustedUi(state);
-  }
-
-  await startAuthorizedHostSession(req, granted, false);
+  const remember = Boolean(isDesktop && el.trustDeviceCheckbox.checked && req.controllerVerified && req.controllerFingerprint);
+  await startAuthorizedHostSession(req, granted, false, remember);
 });
 
 el.unattendedToggle.addEventListener('change', async () => {
   if (!isDesktop) return;
-  refreshTrustedUi(await desktopApi.setUnattendedEnabled(el.unattendedToggle.checked));
+  try {
+    refreshTrustedUi(await desktopApi.setUnattendedEnabled(el.unattendedToggle.checked));
+  } catch (err) {
+    el.unattendedToggle.checked = !el.unattendedToggle.checked;
+    setStatus(err.message, 'error');
+  }
 });
 
 el.clearTrustedBtn.addEventListener('click', async () => {
   if (!isDesktop) return;
-  refreshTrustedUi(await desktopApi.clearTrustedPeers());
+  try {
+    refreshTrustedUi(await desktopApi.clearTrustedPeers());
+  } catch (err) {
+    setStatus(err.message, 'error');
+  }
 });
 
 function handleDisconnect() {
@@ -674,37 +700,35 @@ el.ctrlAltDelBtn.addEventListener('click', () => {
 });
 
 el.syncClipboardBtn.addEventListener('click', async () => {
-  if (!peerSession) return;
+  const peer = peerSession;
+  if (!peer?.transferChannel) return;
   try {
     const text = await navigator.clipboard.readText();
-    if (peerSession.sendTransfer({ kind: 'clipboard', text })) {
-      setStatus('Clipboard sent to remote peer.', 'ok');
-    }
+    await sendMessage(peer.transferChannel, { kind: 'clipboard', text });
+    if (peer === peerSession) setStatus(translate('clipboardSent'), 'ok');
   } catch (err) {
-    setStatus(`Clipboard read failed: ${err.message}`, 'error');
+    if (peer === peerSession) setStatus(err.message, 'error');
   }
 });
 
-el.sendFileBtn.addEventListener('click', () => {
-  el.fileInput.click();
-});
+el.sendFileBtn.addEventListener('click', () => el.fileInput.click());
 
 el.fileInput.addEventListener('change', async () => {
   const file = el.fileInput.files?.[0];
+  const peer = peerSession;
   el.fileInput.value = '';
-  if (!file || !peerSession) return;
-  const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const buf = new Uint8Array(await file.arrayBuffer());
-  const chunkSize = 16384;
-  peerSession.sendTransfer({ kind: 'fileStart', id, name: file.name, total: buf.byteLength });
-  for (let offset = 0; offset < buf.byteLength; offset += chunkSize) {
-    const slice = buf.subarray(offset, offset + chunkSize);
-    let binary = '';
-    for (let i = 0; i < slice.length; i++) binary += String.fromCharCode(slice[i]);
-    peerSession.sendTransfer({ kind: 'fileChunk', id, data: btoa(binary) });
+  if (!file || !peer?.transferChannel || el.sendFileBtn.disabled) return;
+  el.sendFileBtn.disabled = true;
+  try {
+    await sendFile(peer.transferChannel, file, percent => {
+      if (peer === peerSession) setStatus(`${file.name} · ${percent}%`);
+    });
+    if (peer === peerSession) setStatus(`${translate('fileSent')} ${file.name}`, 'ok');
+  } catch (err) {
+    if (peer === peerSession) setStatus(err.message, 'error');
+  } finally {
+    if (peer === peerSession) el.sendFileBtn.disabled = peer.transferChannel.readyState !== 'open';
   }
-  peerSession.sendTransfer({ kind: 'fileEnd', id });
-  setStatus(`Sent file: ${file.name}`, 'ok');
 });
 
 init();
