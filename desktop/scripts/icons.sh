@@ -12,4 +12,5 @@ cp build/icons/256x256.png ../client/images/window.png
 inkscape ../client/images/maia-remote.svg --export-width=1024 --export-filename=build/maia-1024.png
 "$builder" icon --format=icns --input="$PWD/build/maia-1024.png" --out="$PWD/build"
 convert build/icons/{16x16,24x24,32x32,48x48,64x64,128x128,256x256}.png build/icon.ico
-inkscape build/dmg-background.svg --export-filename=build/dmg-background.png
+# Finder uses points. Match the 600 x 360 pt window at 72 dpi.
+inkscape build/dmg-background.svg --export-dpi=72 --export-filename=build/dmg-background.png
