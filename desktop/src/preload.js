@@ -11,8 +11,13 @@ contextBridge.exposeInMainWorld('maiaDesktop', {
     ipcRenderer.on('maia:accessibility-pending', (_event, pending) => callback(pending));
   },
   setTransferSession: id => ipcRenderer.send('maia:transfer-session', id),
+  setClipboardSync: (id, enabled) => ipcRenderer.send('maia:clipboard-sync', id, enabled),
+  onClipboardChange: callback => {
+    ipcRenderer.on('maia:clipboard-change', (_event, id, text) => callback(id, text));
+  },
+  readClipboard: id => ipcRenderer.invoke('maia:read-clipboard', id),
   writeClipboard: (id, text) => ipcRenderer.invoke('maia:write-clipboard', id, text),
-  setSessionActive: active => ipcRenderer.send('maia:set-session-active', Boolean(active)),
+  setSessionActive: (active, sharing) => ipcRenderer.send('maia:set-session-active', Boolean(active), Boolean(sharing)),
   logAudit: (event, details) => ipcRenderer.send('maia:audit-log', { event, details }),
   getTrustedState: () => ipcRenderer.invoke('maia:get-trusted-state'),
   setUnattendedEnabled: enabled => ipcRenderer.invoke('maia:set-unattended', Boolean(enabled)),

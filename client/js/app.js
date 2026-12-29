@@ -1,6 +1,6 @@
 import { fileReceiver, sendFile, sendMessage } from './transfer.js';
 import { SignalingClient } from './signaling.js';
-import { RemotePeerSession } from './webrtc.js';
+import { RemotePeerSession, videoProfile } from './webrtc.js';
 import { attachInputCapture } from './input-capture.js';
 import { detectLanguage, applyTranslations, translate } from './i18n.js';
 
@@ -46,6 +46,8 @@ const el = {
   escKeyBtn: document.getElementById('escKeyBtn'),
   ctrlAltDelBtn: document.getElementById('ctrlAltDelBtn'),
   mobileKeyInput: document.getElementById('mobileKeyInput'),
+  autoClipboard: document.getElementById('autoClipboard'),
+  autoClipboardWrap: document.getElementById('autoClipboardWrap'),
   syncClipboardBtn: document.getElementById('syncClipboardBtn'),
   sendFileBtn: document.getElementById('sendFileBtn'),
   fileInput: document.getElementById('fileInput'),
@@ -81,6 +83,7 @@ function getSignalingUrl() {
 
 const signaling = new SignalingClient(getSignalingUrl());
 let isWayland = false;
+let isLinux = false;
 let hostRtcConfig;
 let currentSession = null;
 let peerSession = null;
@@ -91,10 +94,11 @@ let pendingIncoming = null;
 let hostAttempt = null;
 let startAuthorizedHostSession = null;
 
-function formatTelemetry({ rttMs, fps, width, height, mbps }) {
+function formatTelemetry({ captureFps, limitation, rttMs, fps, width, height, mbps }) {
   const parts = [];
   if (width && height) parts.push(`${width}x${height}`);
-  if (fps !== null) parts.push(`${fps} fps`);
+  if (fps !== null) parts.push(captureFps == null ? `${fps} fps` : `${captureFps} → ${fps} fps`);
+  if (limitation) parts.push(limitation);
   if (rttMs !== null) parts.push(`${rttMs} ms`);
   if (mbps !== null) parts.push(`${mbps} Mbps`);
   return parts.join(' · ');
@@ -157,7 +161,15 @@ function setStatus(text, type = '') {
   el.connectStatus.className = `status-message ${type}`.trim();
 }
 
+let pendingClipboard;
+
+function clearClipboardReceipt() {
+  clearTimeout(pendingClipboard?.timer);
+  pendingClipboard = null;
+}
+
 function cleanupSession() {
+  clearClipboardReceipt();
   hostAttempt?.abort();
   hostAttempt = null;
   pendingIncoming = null;
@@ -180,6 +192,8 @@ function cleanupSession() {
   el.sessionView.hidden = true;
   el.lobbyView.hidden = false;
   el.hostActiveOverlay.hidden = true;
+  el.autoClipboard.checked = false;
+  el.autoClipboardWrap.hidden = true;
   el.syncClipboardBtn.hidden = true;
   el.sendFileBtn.hidden = true;
   el.connectBtn.disabled = false;
@@ -216,14 +230,14 @@ async function waitForScreenFrame(stream, signal) {
   }
 }
 
-async function captureDesktopScreen() {
+async function captureDesktopScreen(maxFrameRate) {
   // PipeWire opens the system picker when the stream starts. Enumerating
   // sources first would start and tear down a second capture in Electron.
   const sources = isWayland ? [{ id: 'screen:0:0' }] : await desktopApi.getScreenSources();
   if (!sources.length) {
     return navigator.mediaDevices.getDisplayMedia({
       audio: false,
-      video: { frameRate: { ideal: 30, max: 60 } },
+      video: { frameRate: { ideal: maxFrameRate, max: maxFrameRate } },
     });
   }
   const chosenId = el.screenSelect?.value;
@@ -234,7 +248,7 @@ async function captureDesktopScreen() {
       mandatory: {
         chromeMediaSource: 'desktop',
         chromeMediaSourceId: primary.id,
-        maxFrameRate: 30,
+        maxFrameRate,
       },
     },
   });
@@ -277,6 +291,7 @@ async function init() {
     el.qualitySelectWrap.hidden = false;
     identity = await desktopApi.getIdentity();
     const plat = await desktopApi.getPlatformInfo();
+    isLinux = plat.platform === 'linux';
     isWayland = Boolean(plat.isWayland);
     if (plat.permissionWarning) {
       el.osPermissionNote.hidden = false;
@@ -323,15 +338,38 @@ async function init() {
     const active = () => currentSession?.id === sessionId;
     return {
       onTransferReady(ready) {
-        if (active()) el.syncClipboardBtn.disabled = el.sendFileBtn.disabled = !ready;
+        if (!active()) return;
+        el.autoClipboardWrap.hidden = !ready || !desktopApi?.setClipboardSync;
+        if (!ready) {
+          el.autoClipboard.checked = false;
+          desktopApi?.setClipboardSync?.(sessionId, false);
+        }
+        el.syncClipboardBtn.disabled = el.sendFileBtn.disabled = !ready;
       },
       async onTransferMessage(msg) {
         if (!active() || !msg || typeof msg !== 'object') return;
         try {
           if (msg.kind === 'clipboard' && typeof msg.text === 'string') {
-            if (desktopApi?.writeClipboard) await desktopApi.writeClipboard(sessionId, msg.text);
-            else await navigator.clipboard.writeText(msg.text);
+            const channel = peerSession.transferChannel;
+            const ack = ok => typeof msg.id === 'string' && msg.id.length <= 64 && active()
+              ? sendMessage(channel, { kind: 'clipboardAck', id: msg.id, ok }) : undefined;
+            try {
+              if (desktopApi?.writeClipboard) await desktopApi.writeClipboard(sessionId, msg.text);
+              else await navigator.clipboard.writeText(msg.text);
+            } catch (error) {
+              await ack(false);
+              throw error;
+            }
+            await ack(true);
             if (active()) setStatus(translate('clipboardReceived'), 'ok');
+            return;
+          }
+          if (msg.kind === 'clipboardAck') {
+            if (pendingClipboard && msg.id === pendingClipboard.id) {
+              clearClipboardReceipt();
+              if (msg.ok === true) setStatus(translate('clipboardSent'), 'ok');
+              else setStatus(translate('clipboardFailed'), 'error');
+            }
             return;
           }
           const file = receive(msg);
@@ -354,7 +392,8 @@ async function init() {
     const attempt = new AbortController();
     hostAttempt = attempt;
     try {
-      const stream = await captureDesktopScreen();
+      const profile = videoProfile(el.qualitySelect.value, isLinux);
+      const stream = await captureDesktopScreen(profile.maxFramerate);
       if (attempt.signal.aborted) {
         for (const track of stream.getTracks()) track.stop();
         return;
@@ -371,7 +410,7 @@ async function init() {
       if (attempt.signal.aborted) return;
       pendingIncoming = null;
       currentSession = { id: req.sessionId, role: 'host' };
-      desktopApi?.setSessionActive?.(Boolean(granted.controlInput));
+      desktopApi?.setSessionActive?.(Boolean(granted.controlInput), true);
       localStream.getVideoTracks()[0].addEventListener('ended', () => {
         if (currentSession?.id === req.sessionId) handleDisconnect();
       }, { once: true });
@@ -409,7 +448,7 @@ async function init() {
         onError: err => setStatus(err.message, 'error'),
       });
 
-      await peerSession.startAsHost(localStream, { enableTransfer: granted.transferFiles });
+      await peerSession.startAsHost(localStream, { profile, enableTransfer: granted.transferFiles });
       if (attempt.signal.aborted) return;
       if (remember) {
         desktopApi.trustPeer({
@@ -418,7 +457,6 @@ async function init() {
           permissions: granted,
         }).then(refreshTrustedUi).catch(err => setStatus(err.message, 'error'));
       }
-      await peerSession.applyQualityPreset(el.qualitySelect?.value || 'balanced');
     } catch (err) {
       if (attempt.signal.aborted) return;
       try {
@@ -699,13 +737,47 @@ el.ctrlAltDelBtn.addEventListener('click', () => {
   inputController?.sendKeyCombo(['ControlLeft', 'AltLeft', 'Delete']);
 });
 
+async function sendClipboardText(peer, text) {
+  const id = crypto.randomUUID();
+  clearClipboardReceipt();
+  pendingClipboard = { id };
+  try {
+    await sendMessage(peer.transferChannel, { kind: 'clipboard', id, text });
+    if (pendingClipboard?.id !== id) return;
+    setStatus(translate('clipboardWaiting'), 'info');
+    pendingClipboard.timer = setTimeout(() => {
+      clearClipboardReceipt();
+      setStatus(translate('clipboardUnconfirmed'), 'error');
+    }, 8000);
+  } catch (error) {
+    if (pendingClipboard?.id === id) clearClipboardReceipt();
+    throw error;
+  }
+}
+
+el.autoClipboard.addEventListener('change', () => {
+  if (currentSession && !el.autoClipboardWrap.hidden) {
+    desktopApi.setClipboardSync(currentSession.id, el.autoClipboard.checked);
+  }
+});
+
+desktopApi?.onClipboardChange?.((id, text) => {
+  if (id !== currentSession?.id || !el.autoClipboard.checked) return;
+  const peer = peerSession;
+  sendClipboardText(peer, text).catch(error => {
+    if (peer === peerSession) setStatus(error.message, 'error');
+  });
+});
+
 el.syncClipboardBtn.addEventListener('click', async () => {
   const peer = peerSession;
   if (!peer?.transferChannel) return;
   try {
-    const text = await navigator.clipboard.readText();
-    await sendMessage(peer.transferChannel, { kind: 'clipboard', text });
-    if (peer === peerSession) setStatus(translate('clipboardSent'), 'ok');
+    const text = desktopApi?.readClipboard
+      ? await desktopApi.readClipboard(currentSession.id) : await navigator.clipboard.readText();
+    if (peer !== peerSession) return;
+    if (!text) throw new Error(translate('clipboardEmpty'));
+    await sendClipboardText(peer, text);
   } catch (err) {
     if (peer === peerSession) setStatus(err.message, 'error');
   }

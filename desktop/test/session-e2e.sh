@@ -11,11 +11,12 @@ srv=$!
 trap 'kill "$srv" 2>/dev/null || true; rm -rf -- "$MAIA_TMP"' EXIT
 sleep 1
 kill -0 "$srv"
-xvfb-run -a bash -eu -c '
-  ROLE=A timeout 90 desktop/node_modules/.bin/electron desktop/test/session-peer.cjs &
-  a=$!
-  ROLE=B timeout 90 desktop/node_modules/.bin/electron desktop/test/session-peer.cjs &
-  b=$!
-  wait "$a"
-  wait "$b"
-'
+# Independent X servers prevent a local copy from passing as a remote write.
+ROLE=A timeout 90 xvfb-run -a -n 90 desktop/node_modules/.bin/electron desktop/test/session-peer.cjs &
+a=$!
+ROLE=B timeout 90 xvfb-run -a -n 150 desktop/node_modules/.bin/electron desktop/test/session-peer.cjs &
+b=$!
+result=0
+wait "$a" || result=$?
+wait "$b" || result=$?
+exit "$result"

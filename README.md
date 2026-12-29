@@ -127,7 +127,11 @@ Use the desktop app on both machines to save a verified controller. On the compu
 
 Enable **Allow unattended access for trusted devices** on the host only if you want Maia to approve future requests automatically. Requests for additional permissions require confirmation. The operating system can still ask for screen recording or input access. **Clear trusted devices** removes all saved controllers and turns off automatic approval.
 
-To send text or a file, request transfers before connecting and grant them on the host. After the channel opens, either side can click **Send Clipboard** to send the current clipboard text once, or **Send File** to choose one file up to 256 MiB. The receiver downloads the file. A received text message replaces the local clipboard. Clipboard changes are never sent automatically.
+To send text or a file, request transfers before connecting and grant them on the host. After the channel opens, either side can click **Send Clipboard** to send the current clipboard text once, or **Send File** to choose one file up to 256 MiB. The receiver downloads the file. A received text message replaces the local clipboard. The sender waits for confirmation from the receiver. Older peers may receive text without confirming it.
+
+In the desktop app, enable **Automatically send newly copied text** on each sending machine for this session only. It skips the initial clipboard contents and sends changed, nonempty text, including potentially sensitive text copied from other apps. Leave it off when copying secrets. The browser supports manual sending only. Paste using the destination OS shortcut.
+
+On Linux hosts, Balanced and Smooth favor motion when resources are limited. Office prioritizes sharp text. During movement, the host shows capture → outbound frames per second when both are available, plus any WebRTC quality limit such as CPU or bandwidth. Static screens can produce very few frames.
 
 ### Pre-Configuring a Default Server URL (1-Click Launch)
 

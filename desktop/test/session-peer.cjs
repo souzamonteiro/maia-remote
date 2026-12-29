@@ -88,14 +88,27 @@ app.whenReady().then(async () => {
     }
     if (transfer) {
       await wait('transfer channel', () => run('!sendFileBtn.hidden && !sendFileBtn.disabled'));
+      assert(await run('!autoClipboard.checked'));
+      if (round === 2) {
+        clipboard.writeText('private-' + role);
+        await run('autoClipboard.click()');
+        mark('enabled-' + role);
+        await wait('both enabled', () => read('enabled-' + other));
+        await delay(650);
+        assert.equal(clipboard.readText(), 'private-' + role);
+        win.hide();
+        mark('hidden-' + role);
+        await wait('both hidden', () => read('hidden-' + other));
+      }
       for (const sender of ['A', 'B']) {
         const token = sender + round;
         if (role === sender) {
-          win.focus();
+          if (round !== 2) win.focus();
           await delay(180);
           clipboard.writeText(token);
-          await run('syncClipboardBtn.click()');
+          if (round !== 2) await run('syncClipboardBtn.click()');
           await wait('clipboard receipt', () => read('clip-' + token));
+          await wait('remote acknowledgment', () => run('sessionStatus.classList.contains("ok") && /copied|copiado/i.test(sessionStatus.textContent)'));
           await run(`{
             const data = new DataTransfer();
             data.items.add(new File([new Uint8Array(1200000).fill(77)], "${token}.bin"));
@@ -110,8 +123,9 @@ app.whenReady().then(async () => {
         await wait('download', () => read('download-' + token + '.bin'));
       }
     } else {
-      assert(await run('sendFileBtn.hidden && syncClipboardBtn.hidden'));
+      assert(await run('autoClipboardWrap.hidden && !autoClipboard.checked && sendFileBtn.hidden && syncClipboardBtn.hidden'));
     }
+    if (round === 2) win.show();
     console.log(role, host ? 'host' : 'controller', 'round', round, 'OK');
     mark('ready-' + round + role);
     await wait('other peer to finish', () => read('ready-' + round + other));

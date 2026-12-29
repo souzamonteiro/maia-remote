@@ -50,9 +50,10 @@ Verified controllers can be remembered by fingerprint after authorization. Autom
 
 ### `transfer` Channel (Ordered, Optional Permission)
 
-Both peers may send after the authorized channel opens. Version 0.1.1 limits encoded messages to 64,000 UTF-8 bytes and sends files in 12 KiB chunks before base64 encoding. Receivers accept legacy chunks up to 16 KiB. Each direction supports one file at a time, up to 256 MiB, scoped to the session. The receiver checks the declared byte count before download. Clipboard messages carry text only and require an explicit send action.
+Both peers may send after the authorized channel opens. Version 0.1.1 limits encoded messages to 64,000 UTF-8 bytes and sends files in 12 KiB chunks before base64 encoding. Receivers accept legacy chunks up to 16 KiB. Each direction supports one file at a time, up to 256 MiB, scoped to the session. The receiver checks the declared byte count before download. Clipboard messages carry text only and require a manual send or local opt-in for the current session. Received writes must not trigger automatic resends.
 
-- `clipboard`: `{ "kind": "clipboard", "text": string }`
+- `clipboard`: `{ "kind": "clipboard", "text": string, "id"?: string }`
+- `clipboardAck`: `{ "kind": "clipboardAck", "id": string, "ok": boolean }` after the clipboard write succeeds or fails. Legacy messages without IDs require no response.
 - `fileStart`: `{ "kind": "fileStart", "id": string, "name": string, "total": number }`
 - `fileChunk`: `{ "kind": "fileChunk", "id": string, "data": "<base64>" }`
 - `fileEnd`: `{ "kind": "fileEnd", "id": string }`

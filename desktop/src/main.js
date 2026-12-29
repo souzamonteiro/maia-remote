@@ -23,9 +23,18 @@ let trustedPeers = null;
 const { waitForAccessibility } = require('./mac-accessibility');
 let sessionActive = false;
 let transferSession = null;
+let clipboardTimer;
+let lastClipboardText;
+
+function stopClipboardSync() {
+  clearInterval(clipboardTimer);
+  clipboardTimer = undefined;
+  lastClipboardText = undefined;
+}
 let cancelPermissionCheck = null;
 
 function stopControl() {
+  stopClipboardSync();
   transferSession = null;
   cancelPermissionCheck?.();
   cancelPermissionCheck = null;
@@ -208,9 +217,10 @@ app.whenReady().then(() => {
     inputBridge?.releaseAllKeys();
   });
 
-  ipcMain.on('maia:set-session-active', (event, active) => {
+  ipcMain.on('maia:set-session-active', (event, active, sharing) => {
     if (event.sender !== mainWindow?.webContents) return;
     stopControl();
+    if (process.platform === 'linux') event.sender.setBackgroundThrottling(!sharing);
     if (!active) return;
     const start = () => {
       cancelPermissionCheck = null;
@@ -229,7 +239,30 @@ app.whenReady().then(() => {
 
   ipcMain.on('maia:transfer-session', (event, id) => {
     if (event.senderFrame !== mainWindow?.webContents.mainFrame) return;
+    stopClipboardSync();
     transferSession = typeof id === 'string' && id ? id : null;
+  });
+
+  ipcMain.on('maia:clipboard-sync', (event, id, enabled) => {
+    if (event.senderFrame !== mainWindow?.webContents.mainFrame || !transferSession ||
+        id !== transferSession) return;
+    stopClipboardSync();
+    if (!enabled) return;
+    lastClipboardText = clipboard.readText();
+    clipboardTimer = setInterval(() => {
+      const text = clipboard.readText();
+      if (text === lastClipboardText) return;
+      lastClipboardText = text;
+      if (text && text.length <= 64000) event.sender.send('maia:clipboard-change', id, text);
+    }, 300);
+  });
+
+  ipcMain.handle('maia:read-clipboard', (event, id) => {
+    if (event.senderFrame !== mainWindow?.webContents.mainFrame || !transferSession ||
+        id !== transferSession || !mainWindow.isFocused()) {
+      throw new Error('Clipboard transfer unavailable');
+    }
+    return clipboard.readText();
   });
 
   // Chromium rejects navigator.clipboard.writeText in a background window.
@@ -239,6 +272,8 @@ app.whenReady().then(() => {
       throw new Error('Clipboard transfer unavailable');
     }
     clipboard.writeText(text);
+    if (clipboardTimer) lastClipboardText = text;
+    if (clipboard.readText() !== text) throw new Error('Clipboard write failed');
   });
 
   ipcMain.on('maia:audit-log', (_event, entry) => {

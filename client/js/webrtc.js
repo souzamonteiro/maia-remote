@@ -1,3 +1,14 @@
+const presets = {
+  office: { maxBitrate: 1_500_000, maxFramerate: 15 },
+  balanced: { maxBitrate: 4_000_000, maxFramerate: 30 },
+  smooth: { maxBitrate: 8_000_000, maxFramerate: 60 },
+};
+
+export function videoProfile(preset, linux) {
+  const cfg = presets[preset] || presets.balanced;
+  return { ...cfg, motion: linux && cfg !== presets.office };
+}
+
 export class RemotePeerSession {
   constructor({ signaling, sessionId, role, rtcConfig, onTrack, onInputMessage, onTransferMessage, onTransferReady, onStateChange, onStats, onError }) {
     this.signaling = signaling;
@@ -105,10 +116,11 @@ export class RemotePeerSession {
     update();
   }
 
-  async startAsHost(localStream, { enableTransfer = false } = {}) {
+  async startAsHost(localStream, { enableTransfer = false, profile = videoProfile('balanced', false) } = {}) {
+    this.profile = profile;
     for (const track of localStream.getVideoTracks()) {
       if ('contentHint' in track) {
-        track.contentHint = 'detail'; // Prioritize sharp text/UI over motion blur
+        track.contentHint = profile.motion ? 'motion' : 'detail';
       }
       this.pc.addTrack(track, localStream);
     }
@@ -128,21 +140,17 @@ export class RemotePeerSession {
     });
   }
 
-  async applyQualityPreset(preset) {
+  async applyQualityPreset() {
     if (this.closed || this.role !== 'host') return;
-    const presets = {
-      office: { maxBitrate: 1_500_000, maxFramerate: 15 },
-      balanced: { maxBitrate: 4_000_000, maxFramerate: 30 },
-      smooth: { maxBitrate: 8_000_000, maxFramerate: 60 },
-    };
-    const cfg = presets[preset] || presets.balanced;
+    const cfg = this.profile;
     for (const sender of this.pc.getSenders()) {
       if (sender.track?.kind !== 'video') continue;
       const params = sender.getParameters();
       if (!params.encodings || !params.encodings.length) params.encodings = [{}];
       params.encodings[0].maxBitrate = cfg.maxBitrate;
       params.encodings[0].maxFramerate = cfg.maxFramerate;
-      await sender.setParameters(params).catch(() => {});
+      if (cfg.motion) params.degradationPreference = 'maintain-framerate';
+      await sender.setParameters(params).catch(error => console.warn('Video profile', error));
     }
   }
 
@@ -179,6 +187,7 @@ export class RemotePeerSession {
   async handleAnswer(payload) {
     if (payload.sessionId !== this.sessionId || this.closed) return;
     await this.pc.setRemoteDescription({ type: 'answer', sdp: payload.sdp });
+    await this.applyQualityPreset();
     for (const candidate of this.pendingCandidates.splice(0)) {
       await this.pc.addIceCandidate(candidate);
     }
@@ -210,11 +219,15 @@ export class RemotePeerSession {
       const report = await this.pc.getStats();
       let rttMs = null;
       let fps = null;
+      let captureFps, limitation;
       let width = null;
       let height = null;
       let bytes = null;
 
       for (const stat of report.values()) {
+        if (stat.type === 'media-source' && stat.kind === 'video' && Number.isFinite(stat.framesPerSecond)) {
+          captureFps = Math.round(stat.framesPerSecond);
+        }
         if (stat.type === 'candidate-pair' && stat.state === 'succeeded' && typeof stat.currentRoundTripTime === 'number') {
           rttMs = Math.round(stat.currentRoundTripTime * 1000);
         } else if (
@@ -222,6 +235,7 @@ export class RemotePeerSession {
           (this.role === 'host' && stat.type === 'outbound-rtp' && stat.kind === 'video')
         ) {
           fps = typeof stat.framesPerSecond === 'number' ? Math.round(stat.framesPerSecond) : null;
+          if (stat.qualityLimitationReason !== 'none') limitation = stat.qualityLimitationReason;
           width = stat.frameWidth || null;
           height = stat.frameHeight || null;
           bytes = this.role === 'controller' ? stat.bytesReceived : stat.bytesSent;
@@ -239,7 +253,7 @@ export class RemotePeerSession {
         this.lastStatsTs = now;
       }
 
-      this.onStats({ rttMs, fps, width, height, mbps });
+      this.onStats({ captureFps, limitation, rttMs, fps, width, height, mbps });
     } catch {
       // Ignore transient stats errors
     }
