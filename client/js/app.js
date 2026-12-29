@@ -230,14 +230,18 @@ async function waitForScreenFrame(stream, signal) {
   }
 }
 
-async function captureDesktopScreen(maxFrameRate) {
+async function captureDesktopScreen({ maxFramerate: maxFrameRate, maxWidth, maxHeight }) {
+  const limits = maxWidth ? { maxWidth, maxHeight } : {};
   // PipeWire opens the system picker when the stream starts. Enumerating
   // sources first would start and tear down a second capture in Electron.
   const sources = isWayland ? [{ id: 'screen:0:0' }] : await desktopApi.getScreenSources();
   if (!sources.length) {
     return navigator.mediaDevices.getDisplayMedia({
       audio: false,
-      video: { frameRate: { ideal: maxFrameRate, max: maxFrameRate } },
+      video: {
+        frameRate: { ideal: maxFrameRate, max: maxFrameRate },
+        ...(maxWidth ? { width: { max: maxWidth }, height: { max: maxHeight } } : {}),
+      },
     });
   }
   const chosenId = el.screenSelect?.value;
@@ -248,6 +252,7 @@ async function captureDesktopScreen(maxFrameRate) {
       mandatory: {
         chromeMediaSource: 'desktop',
         chromeMediaSourceId: primary.id,
+        ...limits,
         maxFrameRate,
       },
     },
@@ -292,6 +297,7 @@ async function init() {
     identity = await desktopApi.getIdentity();
     const plat = await desktopApi.getPlatformInfo();
     isLinux = plat.platform === 'linux';
+    if (isLinux) el.qualitySelect.value = 'interactive';
     isWayland = Boolean(plat.isWayland);
     if (plat.permissionWarning) {
       el.osPermissionNote.hidden = false;
@@ -393,7 +399,7 @@ async function init() {
     hostAttempt = attempt;
     try {
       const profile = videoProfile(el.qualitySelect.value, isLinux);
-      const stream = await captureDesktopScreen(profile.maxFramerate);
+      const stream = await captureDesktopScreen(profile);
       if (attempt.signal.aborted) {
         for (const track of stream.getTracks()) track.stop();
         return;

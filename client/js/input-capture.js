@@ -51,6 +51,7 @@ function charToDomCode(ch) {
 
 export function attachInputCapture(videoEl, sendInput, options = {}) {
   const { mobileKeyInput = null, onRightClickConsumed = null } = options;
+  const heldButtons = new Set();
   let lastMoveSent = 0;
   let nextTapButton = 0;
   let lastCoords = { x: 0.5, y: 0.5 };
@@ -77,17 +78,17 @@ export function attachInputCapture(videoEl, sendInput, options = {}) {
     const coords = computeNormalizedCoords(videoEl, e.clientX, e.clientY);
     if (coords) {
       lastCoords = coords;
+      heldButtons.add(e.button);
       sendInput({ kind: 'mouseDown', button: e.button, ...coords });
     }
   };
 
+  // A drag can finish over the toolbar or the letterbox outside the image.
   const onMouseUp = e => {
+    if (!heldButtons.delete(e.button)) return;
     e.preventDefault();
-    const coords = computeNormalizedCoords(videoEl, e.clientX, e.clientY);
-    if (coords) {
-      lastCoords = coords;
-      sendInput({ kind: 'mouseUp', button: e.button, ...coords });
-    }
+    lastCoords = computeNormalizedCoords(videoEl, e.clientX, e.clientY) || lastCoords;
+    sendInput({ kind: 'mouseUp', button: e.button, ...lastCoords });
   };
 
   const onWheel = e => {
@@ -196,13 +197,14 @@ export function attachInputCapture(videoEl, sendInput, options = {}) {
   };
 
   const onBlur = () => {
+    heldButtons.clear();
     sendInput({ kind: 'releaseAll' });
   };
 
   videoEl.tabIndex = 0;
   videoEl.addEventListener('mousemove', onMouseMove);
   videoEl.addEventListener('mousedown', onMouseDown);
-  videoEl.addEventListener('mouseup', onMouseUp);
+  window.addEventListener('mouseup', onMouseUp, true);
   videoEl.addEventListener('wheel', onWheel, { passive: false });
   videoEl.addEventListener('contextmenu', onContextMenu);
   videoEl.addEventListener('touchstart', onTouchStart, { passive: true });
@@ -229,7 +231,7 @@ export function attachInputCapture(videoEl, sendInput, options = {}) {
     dispose() {
       videoEl.removeEventListener('mousemove', onMouseMove);
       videoEl.removeEventListener('mousedown', onMouseDown);
-      videoEl.removeEventListener('mouseup', onMouseUp);
+      window.removeEventListener('mouseup', onMouseUp, true);
       videoEl.removeEventListener('wheel', onWheel);
       videoEl.removeEventListener('contextmenu', onContextMenu);
       videoEl.removeEventListener('touchstart', onTouchStart);

@@ -46,6 +46,8 @@ jobs:
         if: matrix.platform == 'darwin'
         run: |
           mkdir -p bin/darwin
+          clang++ -std=c++17 native/macos/input_helper_test.cpp -framework ApplicationServices -framework CoreGraphics -o "$RUNNER_TEMP/test-drag"
+          "$RUNNER_TEMP/test-drag"
           clang++ -O2 -std=c++17 -arch arm64 native/macos/input_helper.cpp -framework ApplicationServices -framework CoreGraphics -o bin/darwin/maia-input-helper-arm64
           clang++ -O2 -std=c++17 -arch x86_64 native/macos/input_helper.cpp -framework ApplicationServices -framework CoreGraphics -o bin/darwin/maia-input-helper-x86_64
           lipo -create -output bin/darwin/maia-input-helper bin/darwin/maia-input-helper-arm64 bin/darwin/maia-input-helper-x86_64

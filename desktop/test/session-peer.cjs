@@ -45,7 +45,11 @@ app.whenReady().then(async () => {
   await wait('registration', () => run('document.getElementById("serverStatus")?.textContent === "Connected"'));
   mark(role, await run('myAddress.textContent'));
   await run(`
-    navigator.mediaDevices.getUserMedia = async () => {
+    navigator.mediaDevices.getUserMedia = async ({video}) => {
+      const { maxWidth, maxHeight, maxFrameRate } = video.mandatory;
+      if (maxWidth !== 1280 || maxHeight !== 720 || maxFrameRate !== 60) {
+        throw new Error('Unexpected Linux capture constraints');
+      }
       const canvas = document.createElement('canvas');
       canvas.width = 480;
       canvas.height = 240;

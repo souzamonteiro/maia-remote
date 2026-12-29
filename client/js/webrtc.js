@@ -1,4 +1,5 @@
 const presets = {
+  interactive: { maxBitrate: 12_000_000, maxFramerate: 60, maxWidth: 1280, maxHeight: 720 },
   office: { maxBitrate: 1_500_000, maxFramerate: 15 },
   balanced: { maxBitrate: 4_000_000, maxFramerate: 30 },
   smooth: { maxBitrate: 8_000_000, maxFramerate: 60 },
@@ -6,7 +7,7 @@ const presets = {
 
 export function videoProfile(preset, linux) {
   const cfg = presets[preset] || presets.balanced;
-  return { ...cfg, motion: linux && cfg !== presets.office };
+  return { ...cfg, motion: cfg === presets.interactive || (linux && cfg !== presets.office) };
 }
 
 export class RemotePeerSession {
@@ -42,8 +43,11 @@ export class RemotePeerSession {
       }
     };
 
-    this.pc.ontrack = ({ track, streams }) => {
+    this.pc.ontrack = ({ track, streams, receiver }) => {
       const stream = streams[0] || new MediaStream([track]);
+      if (track.kind === 'video' && 'jitterBufferTarget' in receiver) {
+        try { receiver.jitterBufferTarget = 0; } catch { /* Browser default */ }
+      }
       this.onTrack?.(track, stream);
     };
 

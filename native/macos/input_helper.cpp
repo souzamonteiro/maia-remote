@@ -23,9 +23,25 @@ CGPoint toScreenPoint(double nx, double ny) {
       bounds.origin.y + clamp01(ny) * bounds.size.height);
 }
 
+bool held[3] = {};
+double lastX = 0, lastY = 0;
+
 void sendMouseMove(double nx, double ny) {
+  lastX = nx;
+  lastY = ny;
+  CGEventType type = kCGEventMouseMoved;
+  CGMouseButton button = kCGMouseButtonLeft;
+  if (held[0]) {
+    type = kCGEventLeftMouseDragged;
+  } else if (held[2]) {
+    type = kCGEventRightMouseDragged;
+    button = kCGMouseButtonRight;
+  } else if (held[1]) {
+    type = kCGEventOtherMouseDragged;
+    button = kCGMouseButtonCenter;
+  }
   CGPoint pt = toScreenPoint(nx, ny);
-  CGEventRef ev = CGEventCreateMouseEvent(nullptr, kCGEventMouseMoved, pt, kCGMouseButtonLeft);
+  CGEventRef ev = CGEventCreateMouseEvent(nullptr, type, pt, button);
   if (ev) {
     CGEventPost(kCGHIDEventTap, ev);
     CFRelease(ev);
@@ -50,6 +66,9 @@ void sendMouseButton(int button, bool down, double nx, double ny) {
   }
   CGEventRef ev = CGEventCreateMouseEvent(nullptr, type, pt, cgBtn);
   if (ev) {
+    held[button] = down;
+    lastX = nx;
+    lastY = ny;
     CGEventPost(kCGHIDEventTap, ev);
     CFRelease(ev);
   }
@@ -103,7 +122,10 @@ void sendKey(CGKeyCode keyCode, bool down) {
   else g_pressedKeys.erase(keyCode);
 }
 
-void releaseAllKeys() {
+void releaseAll() {
+  for (int i = 0; i < 3; ++i) {
+    if (held[i]) sendMouseButton(i, false, lastX, lastY);
+  }
   for (CGKeyCode keyCode : g_pressedKeys) {
     CGEventRef ev = CGEventCreateKeyboardEvent(nullptr, keyCode, false);
     if (ev) {
@@ -138,9 +160,9 @@ int main() {
       int down = 0;
       if (iss >> code >> down) sendKey(mapDomCodeToMac(code), down != 0);
     } else if (op == 'R') {
-      releaseAllKeys();
+      releaseAll();
     }
   }
-  releaseAllKeys();
+  releaseAll();
   return 0;
 }

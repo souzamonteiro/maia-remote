@@ -38,8 +38,19 @@ function toPoint(nx, ny) {
   return $.CGPointMake(b.origin.x + clamp01(nx) * b.size.width, b.origin.y + clamp01(ny) * b.size.height);
 }
 
+const held = new Set();
+let lastX = 0, lastY = 0;
+
 function sendMouseMove(nx, ny) {
-  const ev = $.CGEventCreateMouseEvent(null, $.kCGEventMouseMoved, toPoint(nx, ny), $.kCGMouseButtonLeft);
+  lastX = nx;
+  lastY = ny;
+  const type = held.has(0) ? $.kCGEventLeftMouseDragged :
+    held.has(2) ? $.kCGEventRightMouseDragged :
+    held.has(1) ? $.kCGEventOtherMouseDragged : $.kCGEventMouseMoved;
+  const button = held.has(0) ? $.kCGMouseButtonLeft :
+    held.has(2) ? $.kCGMouseButtonRight :
+    held.has(1) ? $.kCGMouseButtonCenter : $.kCGMouseButtonLeft;
+  const ev = $.CGEventCreateMouseEvent(null, type, toPoint(nx, ny), button);
   if (ev) { $.CGEventPost($.kCGHIDEventTap, ev); $.CFRelease(ev); }
 }
 
@@ -58,6 +69,11 @@ function sendMouseButton(button, down, nx, ny) {
     return;
   }
   const ev = $.CGEventCreateMouseEvent(null, type, toPoint(nx, ny), btn);
+  if (!ev) return;
+  lastX = nx;
+  lastY = ny;
+  if (down) held.add(button);
+  else held.delete(button);
   if (ev) { $.CGEventPost($.kCGHIDEventTap, ev); $.CFRelease(ev); }
 }
 
@@ -75,7 +91,8 @@ function sendKey(code, down) {
   else pressed.delete(kc);
 }
 
-function releaseAllKeys() {
+function releaseAll() {
+  for (const button of [...held]) sendMouseButton(button, false, lastX, lastY);
   for (const kc of pressed) {
     const ev = $.CGEventCreateKeyboardEvent(null, kc, false);
     if (ev) { $.CGEventPost($.kCGHIDEventTap, ev); $.CFRelease(ev); }
@@ -96,7 +113,7 @@ function processLine(line) {
   } else if (op === 'K' && parts.length >= 3) {
     sendKey(parts[1], parseInt(parts[2], 10) !== 0);
   } else if (op === 'R') {
-    releaseAllKeys();
+    releaseAll();
   }
 }
 
@@ -116,5 +133,5 @@ try {
     }
   }
 } finally {
-  releaseAllKeys();
+  releaseAll();
 }
