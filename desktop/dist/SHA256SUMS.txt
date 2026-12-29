@@ -1,8 +1,8 @@
-35d6ec83cf16804d09e647dfc9cb0dc804f92a57a4587b07327b708b8d6fe519  maia-remote-desktop_0.1.2_amd64.deb
-e23d4751e61d9b35959796c60430dd798a012b1c7d56691bb9b5d02739ab4b67  Maia Remote-0.1.2.AppImage
-9011f2d67c23f6cc26009316bf780fdc0e4babdc7871573a35c5e671710f741e  windows/Maia Remote 0.1.2.exe
-7f93535cf6a17a199f9e6a0192dd952a31b9ec70ab22aa4294d5ffb4e57435f0  windows/Maia Remote Setup 0.1.2.exe
-b054afad9ab73055a46ecef18d485d0eb0a3eac2cd78e5831d7d3015ac61447f  macos/Maia Remote-0.1.2-arm64.dmg
-9250f3ee7947616c8b84372c82a767a6cc687797ba6f915f4a4550be7a427aaf  macos/Maia Remote-0.1.2.dmg
-a404b11febc8fa193fe7f7ecf247f2cf0f3a3bc49d4e8637966c336d207f3bd6  macos/Maia Remote-0.1.2-arm64-mac.zip
-2a2e67b572f844ebf31c04b5568f3601caa98976315c71fbb6e74e186ae83c21  macos/Maia Remote-0.1.2-mac.zip
+400dc742b4eb3f651fc2a08d6a99a8c7ba622a5f6569febae7e0869dbf373aaf  maia-remote-desktop_0.1.3_amd64.deb
+7577d87ea11141470bb76c5503776f079e0afc19f50501c0f68708f1d145d9c0  Maia Remote-0.1.3.AppImage
+82f514c3f43e2c34679cb5cbb46faddb5053b7e34bcfc26d10a171724922055b  windows/Maia Remote 0.1.3.exe
+1ff74cd29a5d5220ed6af7797a813f591fdbefb03c88ee3069f7c52ea5937dcf  windows/Maia Remote Setup 0.1.3.exe
+bac32404341f0ba55b8140c548560b8ddd7328d080d54f2e8a9ec93207f98ea5  macos/Maia Remote-0.1.3-arm64.dmg
+ceb510c62f46d305130516edf559557128fd17bf800bd6424fa262e5ff303344  macos/Maia Remote-0.1.3.dmg
+566b4974a526d4e7474c643ab8b3980f5acbe5f84f2e3e8908c71dda8843a245  macos/Maia Remote-0.1.3-arm64-mac.zip
+f905bf8a5c03724e01a3c7bb64a38ab4140519e2967fe15352a458e8bd6e9f89  macos/Maia Remote-0.1.3-mac.zip
