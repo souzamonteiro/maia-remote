@@ -29,16 +29,16 @@ Maia Remote has three parts:
 
 <a id="downloads"></a>
 
-### Download Maia Remote 0.1.1
+### Download Maia Remote 0.1.2
 
 Choose your operating system below. The packaged apps include the desktop runtime and connect to `wss://remote.maiaplatform.org/ws` by default. No Git, Node.js or build tools are required for direct downloads.
 
 | Platform | Installer | Portable or ZIP |
 | --- | --- | --- |
-| Ubuntu / Debian x86-64 | [DEB](https://raw.githubusercontent.com/souzamonteiro/maia-remote/main/desktop/dist/maia-remote-desktop_0.1.1_amd64.deb) | [AppImage](https://media.githubusercontent.com/media/souzamonteiro/maia-remote/main/desktop/dist/Maia%20Remote-0.1.1.AppImage) |
-| Windows x64 | [Setup.exe](https://media.githubusercontent.com/media/souzamonteiro/maia-remote/main/desktop/dist/windows/Maia%20Remote%20Setup%200.1.1.exe) | [Portable EXE](https://media.githubusercontent.com/media/souzamonteiro/maia-remote/main/desktop/dist/windows/Maia%20Remote%200.1.1.exe) |
-| macOS Apple Silicon | [DMG](https://media.githubusercontent.com/media/souzamonteiro/maia-remote/main/desktop/dist/macos/Maia%20Remote-0.1.1-arm64.dmg) | [ZIP](https://media.githubusercontent.com/media/souzamonteiro/maia-remote/main/desktop/dist/macos/Maia%20Remote-0.1.1-arm64-mac.zip) |
-| macOS Intel | [DMG](https://media.githubusercontent.com/media/souzamonteiro/maia-remote/main/desktop/dist/macos/Maia%20Remote-0.1.1.dmg) | [ZIP](https://media.githubusercontent.com/media/souzamonteiro/maia-remote/main/desktop/dist/macos/Maia%20Remote-0.1.1-mac.zip) |
+| Ubuntu / Debian x86-64 | [DEB](https://raw.githubusercontent.com/souzamonteiro/maia-remote/main/desktop/dist/maia-remote-desktop_0.1.2_amd64.deb) | [AppImage](https://media.githubusercontent.com/media/souzamonteiro/maia-remote/main/desktop/dist/Maia%20Remote-0.1.2.AppImage) |
+| Windows x64 | [Setup.exe](https://media.githubusercontent.com/media/souzamonteiro/maia-remote/main/desktop/dist/windows/Maia%20Remote%20Setup%200.1.2.exe) | [Portable EXE](https://media.githubusercontent.com/media/souzamonteiro/maia-remote/main/desktop/dist/windows/Maia%20Remote%200.1.2.exe) |
+| macOS Apple Silicon | [DMG](https://media.githubusercontent.com/media/souzamonteiro/maia-remote/main/desktop/dist/macos/Maia%20Remote-0.1.2-arm64.dmg) | [ZIP](https://media.githubusercontent.com/media/souzamonteiro/maia-remote/main/desktop/dist/macos/Maia%20Remote-0.1.2-arm64-mac.zip) |
+| macOS Intel | [DMG](https://media.githubusercontent.com/media/souzamonteiro/maia-remote/main/desktop/dist/macos/Maia%20Remote-0.1.2.dmg) | [ZIP](https://media.githubusercontent.com/media/souzamonteiro/maia-remote/main/desktop/dist/macos/Maia%20Remote-0.1.2-mac.zip) |
 
 [Browse the installation files](desktop/dist/) · [SHA-256 checksums](desktop/dist/SHA256SUMS.txt)
 
@@ -55,20 +55,20 @@ The **DEB is stored directly in Git**. The other seven packages use Git LFS. If 
 Install or update from the repository root on Ubuntu or Debian:
 
 ```bash
-sudo apt install --reinstall ./desktop/dist/maia-remote-desktop_0.1.1_amd64.deb
+sudo apt install --reinstall ./desktop/dist/maia-remote-desktop_0.1.2_amd64.deb
 ```
 
 If you downloaded just the DEB, open a terminal in the folder containing the file and run:
 
 ```bash
-sudo apt install --reinstall ./maia-remote-desktop_0.1.1_amd64.deb
+sudo apt install --reinstall ./maia-remote-desktop_0.1.2_amd64.deb
 ```
 
 Launch **Maia Remote** from the applications menu. To run the AppImage from a checkout with Git LFS:
 
 ```bash
-chmod +x "./desktop/dist/Maia Remote-0.1.1.AppImage"
-"./desktop/dist/Maia Remote-0.1.1.AppImage"
+chmod +x "./desktop/dist/Maia Remote-0.1.2.AppImage"
+"./desktop/dist/Maia Remote-0.1.2.AppImage"
 ```
 
 #### Option B — Run directly from source
@@ -87,7 +87,7 @@ The launcher uses the checkout's `desktop/`, `client/` and `bin/linux/` files. R
 
 ### Windows
 
-From a checkout, open `desktop/dist/windows/Maia Remote Setup 0.1.1.exe`. Run **Maia Remote Setup** to install the application with a Start menu entry and a desktop shortcut. Remove it from **Settings → Apps → Installed apps**. The separate portable executable does not install shortcuts.
+From a checkout, open `desktop/dist/windows/Maia Remote Setup 0.1.2.exe`. Run **Maia Remote Setup** to install the application with a Start menu entry and a desktop shortcut. Remove it from **Settings → Apps → Installed apps**. The separate portable executable does not install shortcuts.
 
 To run from source with Node.js 22+, double-click `bin\maia-remote.bat`, or run from PowerShell / Command Prompt:
 
@@ -99,17 +99,17 @@ The launcher uses `bin\win32\maia-input-helper.exe` when present and automatical
 
 ### macOS
 
-**The 0.1.1 Mac packages are test builds without an Apple Developer ID signature or notarization.** If the archive opens but macOS refuses to run the application, keep Gatekeeper enabled. For development, use the source launcher below.
+**The 0.1.2 Mac packages are test builds without an Apple Developer ID signature or notarization.** If the archive opens but macOS refuses to run the application, keep Gatekeeper enabled. For development, use the source launcher below.
 
 Double-click [verificar-macos.command](bin/verificar-macos.command) in a checkout to check all four archives, or run the following from the repository root to check a particular download:
 
 ```bash
-./bin/verificar-macos.command "$HOME/Downloads/Maia Remote-0.1.1-arm64.dmg"
+./bin/verificar-macos.command "$HOME/Downloads/Maia Remote-0.1.2-arm64.dmg"
 ```
 
 The check compares SHA-256 hashes, tests the archive and, if present, checks the signature of `/Applications/Maia Remote.app`. A 134-byte file is a Git LFS pointer. Use the [direct downloads](#downloads) or, with Git LFS installed, run `git lfs pull --include="desktop/dist/macos/*"`.
 
-In `desktop/dist/macos/`, choose `Maia Remote-0.1.1-arm64.dmg` for Apple Silicon or `Maia Remote-0.1.1.dmg` for Intel. Open the DMG, drag **Maia Remote** to **Applications**, eject the disk image, and launch the installed app. Local builds may be unsigned. Verify the source and signature before granting screen or control access.
+In `desktop/dist/macos/`, choose `Maia Remote-0.1.2-arm64.dmg` for Apple Silicon or `Maia Remote-0.1.2.dmg` for Intel. Open the DMG, drag **Maia Remote** to **Applications**, eject the disk image, and launch the installed app. Local builds may be unsigned. Verify the source and signature before granting screen or control access.
 
 To build a local **Maia Remote.app**, quit any running development instance and double-click `bin/maia-remote-macos.command` in Finder. This requires Node.js 22+ with npm. It builds for the current architecture, bundles the public Maia server URL, and opens the app. For subsequent launches, open the app under `desktop/dist/local-mac/mac*/` directly. To use a different server, pass its WebSocket URL as the first argument to the command. An existing user profile server configuration takes precedence over the bundled default.
 
@@ -289,7 +289,7 @@ node --test desktop/test/*.test.js
 bash desktop/test/session-e2e.sh
 ```
 
-The test uses two temporary Electron profiles, a synthetic video stream and a private X display to verify trust, reconnection, bidirectional text and files, and a session without transfer permission.
+The test uses two temporary Electron profiles, a synthetic video stream and two independent X displays to verify trust, reconnection, bidirectional text and files, and a session without transfer permission.
 
 ### Step 4 — Build Desktop Installers (`.deb` and `.AppImage`)
 
@@ -298,14 +298,14 @@ npm --prefix desktop install
 npm --prefix desktop run build:linux
 ```
 
-Local builds replace the tracked Linux packages in `desktop/dist/`. Review binary changes before committing and refresh `SHA256SUMS.txt` when updating the distribution.
-- `desktop/dist/maia-remote-desktop_0.1.1_amd64.deb`
-- `desktop/dist/Maia Remote-0.1.1.AppImage`
+Local builds replace the tracked Linux packages in `desktop/dist/`. Review binary changes before committing and refresh `SHA256SUMS.txt` when updating the distribution. For a full update, download all three artifacts from the same Release Installers workflow run. Keep Linux packages in `desktop/dist/`, Windows executables in `desktop/dist/windows/` and Mac packages in `desktop/dist/macos/`. The `ci/` directory is ignored by Git. After staging the packages, checksums and README, run `bash desktop/scripts/check-distribution.sh` on Linux with Git LFS to check all eight downloads before committing.
+- `desktop/dist/maia-remote-desktop_0.1.2_amd64.deb`
+- `desktop/dist/Maia Remote-0.1.2.AppImage`
 
 To install or reinstall the freshly built `.deb` on this machine:
 
 ```bash
-sudo apt install --reinstall ./desktop/dist/maia-remote-desktop_0.1.1_amd64.deb
+sudo apt install --reinstall ./desktop/dist/maia-remote-desktop_0.1.2_amd64.deb
 ```
 
 Multi-OS installers (Linux, Windows, macOS) are also built automatically by `.github/workflows/release.yml` when pushing a version tag (`v*`), and native helpers are rebuilt by `.github/workflows/build-native-bin.yml`.
@@ -314,7 +314,7 @@ Multi-OS installers (Linux, Windows, macOS) are also built automatically by `.gi
 
 ## Troubleshooting
 
-- **Ubuntu shows a crash report when opening Maia Remote from the applications menu.** If `journalctl -b -g setuid_sandbox_host` shows a sandbox configuration error, reinstall the updated DEB from the repository root with `sudo apt install --reinstall ./desktop/dist/maia-remote-desktop_0.1.1_amd64.deb`. On Ubuntu 24.04 the installer loads an AppArmor profile for `/opt/Maia Remote/maia-remote-desktop`. Test the menu entry with `gtk-launch maia-remote-desktop`. Keep the Chromium sandbox and system-wide AppArmor settings enabled.
+- **Ubuntu shows a crash report when opening Maia Remote from the applications menu.** If `journalctl -b -g setuid_sandbox_host` shows a sandbox configuration error, reinstall the updated DEB from the repository root with `sudo apt install --reinstall ./desktop/dist/maia-remote-desktop_0.1.2_amd64.deb`. On Ubuntu 24.04 the installer loads an AppArmor profile for `/opt/Maia Remote/maia-remote-desktop`. Test the menu entry with `gtk-launch maia-remote-desktop`. Keep the Chromium sandbox and system-wide AppArmor settings enabled.
 
 - **Server connects, screen shares, but mouse/keyboard do not respond on Linux:**
   - Verify `bin/linux/maia-input-helper-x11` and `bin/linux/maia-input-helper-wayland` are executable (`chmod +x bin/linux/*`).
