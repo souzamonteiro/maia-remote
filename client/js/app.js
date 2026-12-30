@@ -87,6 +87,7 @@ function getSignalingUrl() {
 const signaling = new SignalingClient(getSignalingUrl());
 let isWayland = false;
 let isLinux = false;
+let macViewer = false;
 let hostRtcConfig;
 let currentSession = null;
 let peerSession = null;
@@ -98,8 +99,10 @@ let pendingIncoming = null;
 let hostAttempt = null;
 let startAuthorizedHostSession = null;
 
-function formatTelemetry({ bufferMs, decodeMs, captureFps, limitation, rttMs, fps, width, height, mbps }) {
+function formatTelemetry({ codec, lost, bufferMs, decodeMs, captureFps, limitation, rttMs, fps, width, height, mbps }) {
   const parts = [];
+  if (codec) parts.push(codec);
+  if (lost > 0) parts.push(`loss ${lost} pkt`);
   if (width && height) parts.push(`${width}x${height}`);
   if (fps !== null) parts.push(captureFps == null ? `${fps} fps` : `${captureFps} → ${fps} fps`);
   if (limitation) parts.push(limitation);
@@ -308,9 +311,10 @@ async function init() {
     el.qualitySelectWrap.hidden = false;
     identity = await desktopApi.getIdentity();
     const plat = await desktopApi.getPlatformInfo();
+    macViewer = plat.platform === 'darwin';
     if (typeof MediaStreamTrackProcessor === 'function') {
       document.getElementById('liveDisplayWrap').hidden = false;
-      el.liveDisplay.checked = plat.platform === 'darwin';
+      el.liveDisplay.checked = macViewer;
     }
     isLinux = plat.platform === 'linux';
     if (isLinux) el.qualitySelect.value = 'interactive';
@@ -555,6 +559,7 @@ async function init() {
       signaling,
       sessionId: payload.sessionId,
       role: 'controller',
+      macViewer,
       rtcConfig: payload.rtcConfig,
       onTrack: (track, stream) => {
         if (track.kind !== 'video' || currentSession?.id !== payload.sessionId) return;

@@ -10,11 +10,25 @@ export function videoProfile(preset, linux) {
   return { ...cfg, motion: cfg === presets.interactive || (linux && cfg !== presets.office) };
 }
 
+// Reorder the negotiated formats without removing retransmission or fallback codecs.
+export function preferH264(pc) {
+  const codecs = RTCRtpReceiver.getCapabilities?.('video')?.codecs || [];
+  const h264 = c => c.mimeType.toLowerCase() === 'video/h264';
+  if (!codecs.some(h264)) return;
+  const ordered = [...codecs.filter(h264), ...codecs.filter(c => !h264(c))];
+  for (const transceiver of pc.getTransceivers()) {
+    if (transceiver.receiver.track.kind !== 'video') continue;
+    try { transceiver.setCodecPreferences?.(ordered); }
+    catch (error) { console.warn('Using default video codecs', error); }
+  }
+}
+
 export class RemotePeerSession {
-  constructor({ signaling, sessionId, role, rtcConfig, onTrack, onInputMessage, onTransferMessage, onTransferReady, onStateChange, onStats, onError }) {
+  constructor({ signaling, sessionId, role, rtcConfig, macViewer = false, onTrack, onInputMessage, onTransferMessage, onTransferReady, onStateChange, onStats, onError }) {
     this.signaling = signaling;
     this.sessionId = sessionId;
     this.role = role;
+    this.macViewer = macViewer;
     this.rtcConfig = rtcConfig || { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
     this.onTrack = onTrack;
     this.onInputMessage = onInputMessage;
@@ -180,6 +194,7 @@ export class RemotePeerSession {
     for (const candidate of this.pendingCandidates.splice(0)) {
       await this.pc.addIceCandidate(candidate);
     }
+    if (this.macViewer) preferH264(this.pc);
     const answer = await this.pc.createAnswer();
     await this.pc.setLocalDescription(answer);
     this.signaling.send('webrtc.answer', {
@@ -223,7 +238,7 @@ export class RemotePeerSession {
       const report = await this.pc.getStats();
       let rttMs = null;
       let fps = null;
-      let captureFps, limitation, bufferMs, decodeMs;
+      let captureFps, limitation, bufferMs, decodeMs, codec, lost;
       let width = null;
       let height = null;
       let bytes = null;
@@ -239,8 +254,10 @@ export class RemotePeerSession {
           (this.role === 'host' && stat.type === 'outbound-rtp' && stat.kind === 'video')
         ) {
           if (stat.type === 'inbound-rtp') {
+            codec = report.get(stat.codecId)?.mimeType?.split('/')[1];
             const prev = this.lastInbound;
             if (prev && prev.id === stat.id) {
+              lost = stat.packetsLost - prev.packetsLost;
               const emitted = stat.jitterBufferEmittedCount - prev.jitterBufferEmittedCount;
               const decoded = stat.framesDecoded - prev.framesDecoded;
               if (emitted > 0) bufferMs = Math.round(1000 * (stat.jitterBufferDelay - prev.jitterBufferDelay) / emitted);
@@ -267,7 +284,7 @@ export class RemotePeerSession {
         this.lastStatsTs = now;
       }
 
-      this.onStats({ bufferMs, decodeMs, captureFps, limitation, rttMs, fps, width, height, mbps });
+      this.onStats({ codec, lost, bufferMs, decodeMs, captureFps, limitation, rttMs, fps, width, height, mbps });
     } catch {
       // Ignore transient stats errors
     }

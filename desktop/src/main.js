@@ -1,6 +1,7 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const { app, BrowserWindow, clipboard, desktopCapturer, ipcMain, session, systemPreferences, Tray, Menu, nativeImage } = require('electron');
+require('./playout')(app);
 const { loadOrCreateIdentity, signChallenge } = require('./identity');
 const { NativeInputBridge } = require('./input-bridge');
 const { LocalAuditLogger } = require('./local-audit');

@@ -8,8 +8,9 @@ async function measure(codec) {
   const {showLatestFrame} = await import('../../client/js/live-display.js');
   const video = document.querySelector('video');
   const direct = document.querySelector('canvas');
+  const {preferH264} = await import('../../client/js/webrtc.js');
   const codecs = RTCRtpReceiver.getCapabilities('video').codecs.filter(c => c.mimeType === 'video/' + codec);
-  if (!codecs.length) return {codec, available:false};
+  if (codec !== 'auto' && !codecs.length) return {codec, available:false};
   const a = new RTCPeerConnection({iceServers:[]});
   const b = new RTCPeerConnection({iceServers:[]});
   a.onicecandidate = e => { if (e.candidate) b.addIceCandidate(e.candidate); };
@@ -37,7 +38,7 @@ async function measure(codec) {
   const track = stream.getVideoTracks()[0];
   track.contentHint = 'motion';
   const sender = a.addTrack(track, stream);
-  a.getTransceivers()[0].setCodecPreferences(codecs);
+  if (codec !== 'auto') a.getTransceivers()[0].setCodecPreferences(codecs);
   let incoming;
   b.ontrack = e => {
     incoming = e.track;
@@ -46,6 +47,7 @@ async function measure(codec) {
   };
   await a.setLocalDescription(await a.createOffer());
   await b.setRemoteDescription(a.localDescription);
+  if (codec === 'auto') preferH264(b);
   await b.setLocalDescription(await b.createAnswer());
   await a.setRemoteDescription(b.localDescription);
   const params = sender.getParameters();
@@ -73,9 +75,10 @@ async function measure(codec) {
       for (let bit=0; bit<12; ++bit) if (pixels[bit*4]>128) id |= 1<<bit;
       if (id && id < times.length) samples.push(Math.round(performance.now()-times[id]));
     }
-    const stat = [...(await b.getStats()).values()].find(s=>s.type==='inbound-rtp');
+    const report = await b.getStats();
+    const stat = [...report.values()].find(s=>s.type==='inbound-rtp');
     samples.sort((a,b)=>a-b);
-    results[surface.tagName] = {n:samples.length, median:samples[samples.length>>1],
+    results[surface.tagName] = {actual:report.get(stat?.codecId)?.mimeType, n:samples.length, median:samples[samples.length>>1],
       p95:samples[Math.floor(samples.length*.95)], fps:stat?.framesPerSecond,
       buffer:Math.round(1000*stat?.jitterBufferDelay/stat?.jitterBufferEmittedCount),
       decoder:stat?.decoderImplementation};

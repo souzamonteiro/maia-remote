@@ -67,6 +67,10 @@ jobs:
         if: matrix.platform == 'darwin'
         run: desktop/node_modules/.bin/electron desktop/test/live-display.cjs
 
+      - name: Measure negotiated WebRTC playback on macOS
+        if: matrix.platform == 'darwin'
+        run: desktop/node_modules/.bin/electron desktop/test/playback.cjs --auto-only
+
       - name: Package Electron installer
         shell: bash
         run: ${{ matrix.build_cmd }} -- -c.directories.output=dist/ci

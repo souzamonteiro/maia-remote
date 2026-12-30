@@ -24,3 +24,20 @@ test('Linux prioritizes motion for interactive profiles and keeps office text sh
     assert.deepEqual(result.encodings[0], { maxFramerate: fps, maxBitrate: bitrate });
   }
 });
+
+test('Mac receiver keeps codec fallback, repair formats and audio intact', async t => {
+  const { preferH264 } = await import('../../client/js/webrtc.js');
+  const codecs = ['VP8','rtx','H264','H264','VP9'].map(name => ({mimeType:'video/' + name}));
+  global.RTCRtpReceiver = {getCapabilities: () => ({codecs})};
+  t.after(() => { delete global.RTCRtpReceiver; });
+  const calls = [];
+  const pc = {getTransceivers: () => ['audio','video'].map(kind => ({
+    receiver: {track: {kind}},
+    setCodecPreferences: list => calls.push({kind, list}),
+  }))};
+  preferH264(pc);
+  assert.deepEqual(calls, [{kind:'video', list:[codecs[2],codecs[3],codecs[0],codecs[1],codecs[4]]}]);
+  codecs.splice(2,2);
+  preferH264(pc);
+  assert.equal(calls.length, 1);
+});
