@@ -40,3 +40,18 @@ test('incomplete files and events outside the original session are discarded', a
   assert.throws(() => receive(end), /Incomplete/);
   assert.equal(receive(end), undefined);
 });
+
+test('sendFileFromChunks streams remote files via chunk reader callback', async () => {
+  const { fileReceiver, sendFileFromChunks } = await api;
+  const receive = fileReceiver();
+  const payload = Uint8Array.from({ length: 30000 }, (_, i) => (i * 7) % 256);
+  let output;
+  const channel = { readyState: 'open', send(frame) { output = receive(JSON.parse(frame)); } };
+  await sendFileFromChunks(channel, {
+    name: 'remoto.dat',
+    size: payload.length,
+    readChunk: async (offset, length) => payload.subarray(offset, offset + length),
+  });
+  assert.equal(output.name, 'remoto.dat');
+  assert.deepEqual(new Uint8Array(await output.arrayBuffer()), payload);
+});

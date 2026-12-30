@@ -1,9 +1,10 @@
 import { showLatestFrame } from './live-display.js';
-import { fileReceiver, sendFile, sendMessage } from './transfer.js';
+import { fileReceiver, sendFile, sendFileFromChunks, sendMessage } from './transfer.js';
 import { SignalingClient } from './signaling.js';
 import { RemotePeerSession, videoProfile } from './webrtc.js';
 import { attachInputCapture } from './input-capture.js';
 import { detectLanguage, applyTranslations, translate } from './i18n.js';
+import { loadOrCreateWebIdentity, saveWebDisplayName, signWebChallenge, resetWebIdentity } from './web-identity.js';
 
 const desktopApi = window.maiaDesktop || null;
 const isDesktop = Boolean(desktopApi);
@@ -36,6 +37,11 @@ const el = {
   connectStatus: document.getElementById('connectStatus'),
   recentWrap: document.getElementById('recentWrap'),
   recentList: document.getElementById('recentList'),
+  webIdentityWrap: document.getElementById('webIdentityWrap'),
+  webFingerprint: document.getElementById('webFingerprint'),
+  webDeviceName: document.getElementById('webDeviceName'),
+  webIdentityHint: document.getElementById('webIdentityHint'),
+  resetWebIdentityBtn: document.getElementById('resetWebIdentityBtn'),
   webDownloadHint: document.getElementById('webDownloadHint'),
   lobbyView: document.getElementById('lobbyView'),
   sessionView: document.getElementById('sessionView'),
@@ -51,10 +57,21 @@ const el = {
   autoClipboardWrap: document.getElementById('autoClipboardWrap'),
   syncClipboardBtn: document.getElementById('syncClipboardBtn'),
   sendFileBtn: document.getElementById('sendFileBtn'),
+  receiveFileBtn: document.getElementById('receiveFileBtn'),
   fileInput: document.getElementById('fileInput'),
   fullscreenBtn: document.getElementById('fullscreenBtn'),
   disconnectBtn: document.getElementById('disconnectBtn'),
+  hostSendFileBtn: document.getElementById('hostSendFileBtn'),
   hostDisconnectBtn: document.getElementById('hostDisconnectBtn'),
+  remoteFilesModal: document.getElementById('remoteFilesModal'),
+  remoteFilesHomeBtn: document.getElementById('remoteFilesHomeBtn'),
+  remoteFilesUpBtn: document.getElementById('remoteFilesUpBtn'),
+  remoteFilesRefreshBtn: document.getElementById('remoteFilesRefreshBtn'),
+  remoteFilesPathForm: document.getElementById('remoteFilesPathForm'),
+  remoteFilesPath: document.getElementById('remoteFilesPath'),
+  remoteFilesFilter: document.getElementById('remoteFilesFilter'),
+  remoteFilesStatus: document.getElementById('remoteFilesStatus'),
+  remoteFilesList: document.getElementById('remoteFilesList'),
   liveDisplay: document.getElementById('liveDisplay'),
   liveCanvas: document.getElementById('liveCanvas'),
   remoteVideo: document.getElementById('remoteVideo'),
@@ -98,6 +115,155 @@ let rightClickArmed = false;
 let pendingIncoming = null;
 let hostAttempt = null;
 let startAuthorizedHostSession = null;
+let wakeLockSentinel = null;
+let webClipboardTimer = null;
+let lastWebClipboardText = null;
+let hostDownloadBusy = false;
+let pendingRemoteList = null;
+let remoteBrowserState = { currentPath: '', parentPath: null, homePath: '', entries: [], truncated: false };
+
+async function acquireWakeLock() {
+  if (isDesktop || !navigator.wakeLock?.request || wakeLockSentinel) return;
+  try {
+    wakeLockSentinel = await navigator.wakeLock.request('screen');
+    wakeLockSentinel.addEventListener('release', () => {
+      wakeLockSentinel = null;
+    });
+  } catch {
+    wakeLockSentinel = null;
+  }
+}
+
+function releaseWakeLock() {
+  if (!wakeLockSentinel) return;
+  const sentinel = wakeLockSentinel;
+  wakeLockSentinel = null;
+  sentinel.release().catch(() => {});
+}
+
+function stopWebClipboardSync() {
+  clearInterval(webClipboardTimer);
+  webClipboardTimer = null;
+  lastWebClipboardText = null;
+}
+
+function clearPendingRemoteList() {
+  clearTimeout(pendingRemoteList?.timer);
+  pendingRemoteList = null;
+}
+
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ['KB', 'MB', 'GB'];
+  let val = bytes / 1024;
+  let idx = 0;
+  while (val >= 1024 && idx < units.length - 1) {
+    val /= 1024;
+    idx += 1;
+  }
+  return `${val.toFixed(val >= 100 ? 0 : 1)} ${units[idx]}`;
+}
+
+function renderRemoteFilesList() {
+  const filter = el.remoteFilesFilter.value.trim().toLowerCase();
+  const entries = remoteBrowserState.entries.filter(entry =>
+    !filter || entry.name.toLowerCase().includes(filter)
+  );
+  el.remoteFilesList.innerHTML = '';
+  el.remoteFilesPath.value = remoteBrowserState.currentPath || '';
+  el.remoteFilesUpBtn.disabled = !remoteBrowserState.parentPath;
+
+  if (!entries.length) {
+    const empty = document.createElement('div');
+    empty.className = 'remote-files-empty';
+    empty.textContent = translate('remoteFilesEmpty');
+    el.remoteFilesList.appendChild(empty);
+    return;
+  }
+
+  for (const entry of entries) {
+    const row = document.createElement('div');
+    row.className = 'remote-file-row';
+
+    const nameBtn = document.createElement('button');
+    nameBtn.type = 'button';
+    nameBtn.className = 'remote-file-name';
+    nameBtn.title = entry.path;
+
+    const icon = document.createElement('span');
+    icon.textContent = entry.isDirectory ? '📁' : '📄';
+    icon.setAttribute('aria-hidden', 'true');
+
+    const label = document.createElement('span');
+    label.className = 'remote-file-label';
+    label.textContent = entry.name;
+
+    nameBtn.append(icon, label);
+
+    if (entry.isDirectory) {
+      nameBtn.addEventListener('click', () => requestRemoteDirectory(entry.path));
+      row.appendChild(nameBtn);
+    } else {
+      nameBtn.addEventListener('click', () => requestRemoteDownload(entry));
+      const meta = document.createElement('div');
+      meta.className = 'remote-file-meta';
+
+      const sizeSpan = document.createElement('span');
+      sizeSpan.className = 'remote-file-size';
+      sizeSpan.textContent = formatBytes(entry.size);
+
+      const dlBtn = document.createElement('button');
+      dlBtn.type = 'button';
+      dlBtn.className = 'btn btn-primary';
+      dlBtn.textContent = translate('remoteFilesDownload');
+      dlBtn.addEventListener('click', () => requestRemoteDownload(entry));
+
+      meta.append(sizeSpan, dlBtn);
+      row.append(nameBtn, meta);
+    }
+    el.remoteFilesList.appendChild(row);
+  }
+}
+
+async function requestRemoteDirectory(dirPath = '') {
+  const peer = peerSession;
+  if (!peer?.transferChannel || peer.transferChannel.readyState !== 'open') return;
+  clearPendingRemoteList();
+  const id = crypto.randomUUID();
+  el.remoteFilesStatus.textContent = translate('remoteFilesLoading');
+  el.remoteFilesStatus.className = 'status-message';
+  pendingRemoteList = {
+    id,
+    timer: setTimeout(() => {
+      if (pendingRemoteList?.id !== id) return;
+      pendingRemoteList = null;
+      el.remoteFilesStatus.textContent = translate('remoteFilesUnsupported');
+      el.remoteFilesStatus.className = 'status-message error';
+    }, 8000),
+  };
+  try {
+    await sendMessage(peer.transferChannel, { kind: 'fileListRequest', id, path: dirPath });
+  } catch (err) {
+    if (pendingRemoteList?.id === id) clearPendingRemoteList();
+    el.remoteFilesStatus.textContent = err.message;
+    el.remoteFilesStatus.className = 'status-message error';
+  }
+}
+
+async function requestRemoteDownload(entry) {
+  const peer = peerSession;
+  if (!peer?.transferChannel || peer.transferChannel.readyState !== 'open') return;
+  try {
+    const id = crypto.randomUUID();
+    await sendMessage(peer.transferChannel, { kind: 'fileDownloadRequest', id, path: entry.path });
+    if (el.remoteFilesModal.open) el.remoteFilesModal.close();
+    setStatus(`${translate('remoteFilesRequesting')} (${entry.name})`, 'ok');
+  } catch (err) {
+    el.remoteFilesStatus.textContent = err.message;
+    el.remoteFilesStatus.className = 'status-message error';
+  }
+}
 
 function formatTelemetry({ codec, lost, bufferMs, decodeMs, captureFps, limitation, rttMs, fps, width, height, mbps }) {
   const parts = [];
@@ -179,6 +345,12 @@ function clearClipboardReceipt() {
 
 function cleanupSession() {
   clearClipboardReceipt();
+  clearPendingRemoteList();
+  stopWebClipboardSync();
+  releaseWakeLock();
+  hostDownloadBusy = false;
+  if (el.remoteFilesModal?.open) el.remoteFilesModal.close();
+  remoteBrowserState = { currentPath: '', parentPath: null, homePath: '', entries: [], truncated: false };
   hostAttempt?.abort();
   hostAttempt = null;
   pendingIncoming = null;
@@ -206,13 +378,15 @@ function cleanupSession() {
   el.sessionView.hidden = true;
   el.lobbyView.hidden = false;
   el.hostActiveOverlay.hidden = true;
+  el.hostSendFileBtn.hidden = true;
   el.autoClipboard.checked = false;
   el.autoClipboardWrap.hidden = true;
   el.syncClipboardBtn.hidden = true;
   el.sendFileBtn.hidden = true;
+  el.receiveFileBtn.hidden = true;
   el.connectBtn.disabled = false;
   desktopApi?.setViewerActive?.(false);
-  desktopApi?.setTransferSession?.(null);
+  desktopApi?.setTransferSession?.(null, null);
   desktopApi?.releaseAllKeys?.();
   desktopApi?.setSessionActive?.(false);
 }
@@ -281,7 +455,27 @@ async function init() {
   const initialLang = detectLanguage();
   el.langSelect.value = initialLang;
   applyTranslations(initialLang);
-  el.langSelect.addEventListener('change', () => applyTranslations(el.langSelect.value));
+  el.remoteFilesFilter.placeholder = translate('remoteFilesFilterPlaceholder');
+  el.langSelect.addEventListener('change', () => {
+    applyTranslations(el.langSelect.value);
+    el.remoteFilesFilter.placeholder = translate('remoteFilesFilterPlaceholder');
+    refreshWebIdentityUi();
+    if (el.remoteFilesModal.open) renderRemoteFilesList();
+  });
+
+  if (!('closedBy' in HTMLDialogElement.prototype) && el.remoteFilesModal) {
+    const outside = (e, dialog) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let pressedOutside = false;
+    el.remoteFilesModal.addEventListener('pointerdown', e => {
+      pressedOutside = outside(e, el.remoteFilesModal);
+    });
+    el.remoteFilesModal.addEventListener('pointerup', e => {
+      if (pressedOutside && outside(e, el.remoteFilesModal)) el.remoteFilesModal.close();
+    });
+  }
 
   el.modeBadge.textContent = isDesktop ? 'Maia Remote Desktop' : 'Maia Remote Web';
   renderRecentConnections();
@@ -301,11 +495,30 @@ async function init() {
     displayName: queryParams.get('name')?.trim() || 'Web Technician',
     platform: navigator.platform || 'web',
     publicKey: null,
+    fingerprint: null,
   };
   let challengeNonce = null;
   signaling.on('auth.challenge', payload => {
     challengeNonce = payload?.nonce || null;
   });
+
+  function refreshWebIdentityUi() {
+    if (isDesktop) return;
+    el.webIdentityWrap.hidden = false;
+    el.webDeviceName.value = identity.displayName || '';
+    if (identity.fingerprint) {
+      el.webFingerprint.hidden = false;
+      el.webFingerprint.textContent = identity.fingerprint;
+      el.webIdentityHint.textContent = translate('webIdentityVerified');
+    } else {
+      el.webFingerprint.hidden = true;
+      el.webIdentityHint.textContent = translate('webIdentityUnverified');
+    }
+  }
+
+  if (typeof MediaStreamTrackProcessor === 'function') {
+    document.getElementById('liveDisplayWrap').hidden = false;
+  }
 
   if (isDesktop) {
     el.qualitySelectWrap.hidden = false;
@@ -313,7 +526,6 @@ async function init() {
     const plat = await desktopApi.getPlatformInfo();
     macViewer = plat.platform === 'darwin';
     if (typeof MediaStreamTrackProcessor === 'function') {
-      document.getElementById('liveDisplayWrap').hidden = false;
       el.liveDisplay.checked = macViewer;
     }
     isLinux = plat.platform === 'linux';
@@ -341,6 +553,9 @@ async function init() {
         })
         .catch(() => {});
     }
+  } else {
+    identity = await loadOrCreateWebIdentity(queryParams.get('name'));
+    refreshWebIdentityUi();
   }
 
   signaling.on('reconnecting', ({ delayMs }) => {
@@ -355,22 +570,26 @@ async function init() {
     cleanupSession();
   });
 
-  function transfers(sessionId, allowed) {
+  function transfers(sessionId, allowed, role) {
     el.syncClipboardBtn.hidden = el.sendFileBtn.hidden = !allowed;
-    el.syncClipboardBtn.disabled = el.sendFileBtn.disabled = true;
-    desktopApi?.setTransferSession?.(allowed ? sessionId : null);
+    el.receiveFileBtn.hidden = !allowed || role !== 'controller';
+    el.hostSendFileBtn.hidden = !allowed || role !== 'host';
+    el.syncClipboardBtn.disabled = el.sendFileBtn.disabled = el.receiveFileBtn.disabled = el.hostSendFileBtn.disabled = true;
+    desktopApi?.setTransferSession?.(allowed ? sessionId : null, allowed ? role : null);
     if (!allowed) return {};
     const receive = fileReceiver();
     const active = () => currentSession?.id === sessionId;
     return {
       onTransferReady(ready) {
         if (!active()) return;
-        el.autoClipboardWrap.hidden = !ready || !desktopApi?.setClipboardSync;
+        const canAutoClip = Boolean(desktopApi?.setClipboardSync || navigator.clipboard?.readText);
+        el.autoClipboardWrap.hidden = !ready || !canAutoClip;
         if (!ready) {
           el.autoClipboard.checked = false;
           desktopApi?.setClipboardSync?.(sessionId, false);
+          stopWebClipboardSync();
         }
-        el.syncClipboardBtn.disabled = el.sendFileBtn.disabled = !ready;
+        el.syncClipboardBtn.disabled = el.sendFileBtn.disabled = el.receiveFileBtn.disabled = el.hostSendFileBtn.disabled = !ready;
       },
       async onTransferMessage(msg) {
         if (!active() || !msg || typeof msg !== 'object') return;
@@ -381,7 +600,10 @@ async function init() {
               ? sendMessage(channel, { kind: 'clipboardAck', id: msg.id, ok }) : undefined;
             try {
               if (desktopApi?.writeClipboard) await desktopApi.writeClipboard(sessionId, msg.text);
-              else await navigator.clipboard.writeText(msg.text);
+              else {
+                lastWebClipboardText = msg.text;
+                await navigator.clipboard.writeText(msg.text);
+              }
             } catch (error) {
               await ack(false);
               throw error;
@@ -396,6 +618,77 @@ async function init() {
               if (msg.ok === true) setStatus(translate('clipboardSent'), 'ok');
               else setStatus(translate('clipboardFailed'), 'error');
             }
+            return;
+          }
+          if (msg.kind === 'fileListRequest' && role === 'host' && desktopApi?.listRemoteDir) {
+            const channel = peerSession?.transferChannel;
+            try {
+              const listing = await desktopApi.listRemoteDir(sessionId, typeof msg.path === 'string' ? msg.path : '');
+              if (active() && channel?.readyState === 'open') {
+                await sendMessage(channel, { kind: 'fileListResponse', id: msg.id, ...listing });
+              }
+            } catch (err) {
+              if (active() && channel?.readyState === 'open') {
+                await sendMessage(channel, { kind: 'fileListResponse', id: msg.id, error: err.message });
+              }
+            }
+            return;
+          }
+          if (msg.kind === 'fileListResponse' && role === 'controller') {
+            if (pendingRemoteList && msg.id !== pendingRemoteList.id) return;
+            clearPendingRemoteList();
+            if (msg.error) {
+              el.remoteFilesStatus.textContent = msg.error;
+              el.remoteFilesStatus.className = 'status-message error';
+              return;
+            }
+            remoteBrowserState = {
+              currentPath: msg.currentPath || '',
+              parentPath: msg.parentPath ?? null,
+              homePath: msg.homePath || '',
+              entries: Array.isArray(msg.entries) ? msg.entries : [],
+              truncated: Boolean(msg.truncated),
+            };
+            el.remoteFilesStatus.textContent = remoteBrowserState.truncated ? translate('remoteFilesTruncated') : '';
+            el.remoteFilesStatus.className = 'status-message';
+            renderRemoteFilesList();
+            return;
+          }
+          if (msg.kind === 'fileDownloadRequest' && role === 'host' && desktopApi?.statRemoteFile && desktopApi?.readRemoteFileChunk) {
+            const peer = peerSession;
+            const channel = peer?.transferChannel;
+            if (!channel || channel.readyState !== 'open') return;
+            if (hostDownloadBusy) {
+              await sendMessage(channel, { kind: 'fileDownloadError', id: msg.id, error: 'Another file transfer is already in progress' });
+              return;
+            }
+            hostDownloadBusy = true;
+            try {
+              const info = await desktopApi.statRemoteFile(sessionId, msg.path);
+              await sendFileFromChunks(
+                channel,
+                {
+                  name: info.name,
+                  size: info.size,
+                  readChunk: (offset, length) => desktopApi.readRemoteFileChunk(sessionId, info.path, offset, length),
+                },
+                percent => {
+                  if (active()) setStatus(`${info.name} · ${percent}%`);
+                }
+              );
+              if (active()) setStatus(`${translate('fileSent')} ${info.name}`, 'ok');
+            } catch (err) {
+              if (active() && channel.readyState === 'open') {
+                await sendMessage(channel, { kind: 'fileDownloadError', id: msg.id, error: err.message }).catch(() => {});
+              }
+              if (active()) setStatus(err.message, 'error');
+            } finally {
+              hostDownloadBusy = false;
+            }
+            return;
+          }
+          if (msg.kind === 'fileDownloadError' && role === 'controller') {
+            setStatus(msg.error || 'Failed to download remote file', 'error');
             return;
           }
           const file = receive(msg);
@@ -463,7 +756,7 @@ async function init() {
             desktopApi?.sendInputEvent?.(msg);
           }
         },
-        ...transfers(req.sessionId, granted.transferFiles),
+        ...transfers(req.sessionId, granted.transferFiles, 'host'),
         onStateChange: state => {
           el.sessionStats.textContent = `ICE: ${state}`;
         },
@@ -553,6 +846,7 @@ async function init() {
     el.sessionTitle.textContent = `Connected to ${currentSession.hostAddress}`;
     saveRecentConnection(currentSession.hostAddress, currentSession.hostName);
     desktopApi?.setViewerActive?.(true);
+    acquireWakeLock();
     const allowTransfer = Boolean(payload.permissions?.transferFiles);
 
     peerSession = new RemotePeerSession({
@@ -587,7 +881,7 @@ async function init() {
           stopDisplay = showLatestFrame(track, el.liveCanvas, () => display(false));
         }
       },
-      ...transfers(payload.sessionId, allowTransfer),
+      ...transfers(payload.sessionId, allowTransfer, 'controller'),
       onStateChange: state => {
         el.sessionStats.textContent = `ICE: ${state}`;
       },
@@ -607,7 +901,7 @@ async function init() {
 
   async function registerDevice() {
     let signature = null;
-    if (isDesktop && identity.publicKey) {
+    if (identity.publicKey) {
       if (!challengeNonce) {
         await new Promise(resolve => {
           const onChallenge = () => {
@@ -619,7 +913,9 @@ async function init() {
         });
       }
       if (challengeNonce) {
-        signature = await desktopApi.signChallenge(challengeNonce);
+        signature = isDesktop
+          ? await desktopApi.signChallenge(challengeNonce)
+          : await signWebChallenge(challengeNonce);
       }
     }
     const res = await signaling.request('device.register', {
@@ -644,6 +940,28 @@ async function init() {
       el.hostHint.textContent = 'Web mode acts as a controller. Use the Desktop app to receive incoming connections.';
     }
   }
+
+  el.webDeviceName?.addEventListener('change', () => {
+    if (isDesktop) return;
+    identity.displayName = saveWebDisplayName(el.webDeviceName.value);
+    el.webDeviceName.value = identity.displayName;
+    if (hasConnectedOnce && !currentSession && !pendingIncoming) {
+      registerDevice().catch(err => setStatus(err.message, 'error'));
+    }
+  });
+
+  el.resetWebIdentityBtn?.addEventListener('click', async () => {
+    if (isDesktop || currentSession) return;
+    try {
+      identity = await resetWebIdentity(el.webDeviceName.value);
+      refreshWebIdentityUi();
+      if (hasConnectedOnce) {
+        await registerDevice();
+      }
+    } catch (err) {
+      setStatus(err.message, 'error');
+    }
+  });
 
   let hasConnectedOnce = false;
   signaling.on('open', () => {
@@ -797,9 +1115,57 @@ async function sendClipboardText(peer, text) {
   }
 }
 
+function startWebClipboardSync(sessionId) {
+  stopWebClipboardSync();
+  const check = async () => {
+    if (!el.autoClipboard.checked || currentSession?.id !== sessionId || !document.hasFocus()) return;
+    const peer = peerSession;
+    if (!peer?.transferChannel || peer.transferChannel.readyState !== 'open') return;
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text || text === lastWebClipboardText || text.length > 64000) return;
+      lastWebClipboardText = text;
+      await sendClipboardText(peer, text);
+    } catch {
+      // Ignore transient clipboard permission errors when window loses focus
+    }
+  };
+  navigator.clipboard.readText().then(text => {
+    lastWebClipboardText = text;
+  }).catch(() => {});
+  webClipboardTimer = setInterval(check, 900);
+}
+
+document.addEventListener('copy', () => {
+  if (isDesktop || !el.autoClipboard.checked || !currentSession) return;
+  const peer = peerSession;
+  if (!peer?.transferChannel || peer.transferChannel.readyState !== 'open') return;
+  setTimeout(async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text || text === lastWebClipboardText || text.length > 64000) return;
+      lastWebClipboardText = text;
+      await sendClipboardText(peer, text);
+    } catch {
+      // Ignore clipboard read errors
+    }
+  }, 50);
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && currentSession) {
+    acquireWakeLock();
+  }
+});
+
 el.autoClipboard.addEventListener('change', () => {
-  if (currentSession && !el.autoClipboardWrap.hidden) {
+  if (!currentSession || el.autoClipboardWrap.hidden) return;
+  if (desktopApi?.setClipboardSync) {
     desktopApi.setClipboardSync(currentSession.id, el.autoClipboard.checked);
+  } else if (el.autoClipboard.checked) {
+    startWebClipboardSync(currentSession.id);
+  } else {
+    stopWebClipboardSync();
   }
 });
 
@@ -826,6 +1192,30 @@ el.syncClipboardBtn.addEventListener('click', async () => {
 });
 
 el.sendFileBtn.addEventListener('click', () => el.fileInput.click());
+el.hostSendFileBtn.addEventListener('click', () => el.fileInput.click());
+
+el.receiveFileBtn.addEventListener('click', () => {
+  if (!peerSession?.transferChannel || el.receiveFileBtn.disabled) return;
+  el.remoteFilesFilter.value = '';
+  el.remoteFilesList.innerHTML = '';
+  el.remoteFilesModal.showModal();
+  requestRemoteDirectory(remoteBrowserState.currentPath || '');
+});
+
+el.remoteFilesHomeBtn.addEventListener('click', () => requestRemoteDirectory(remoteBrowserState.homePath || ''));
+el.remoteFilesUpBtn.addEventListener('click', () => {
+  if (remoteBrowserState.parentPath) requestRemoteDirectory(remoteBrowserState.parentPath);
+});
+el.remoteFilesRefreshBtn.addEventListener('click', () => requestRemoteDirectory(remoteBrowserState.currentPath || ''));
+el.remoteFilesPathForm.addEventListener('submit', e => {
+  e.preventDefault();
+  requestRemoteDirectory(el.remoteFilesPath.value.trim());
+});
+el.remoteFilesFilter.addEventListener('input', renderRemoteFilesList);
+el.remoteFilesModal.addEventListener('close', () => {
+  el.remoteFilesModal.returnValue = '';
+  clearPendingRemoteList();
+});
 
 el.fileInput.addEventListener('change', async () => {
   const file = el.fileInput.files?.[0];

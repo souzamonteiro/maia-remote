@@ -87,7 +87,7 @@
               <span data-i18n="reqControl">Request mouse &amp; keyboard control</span>
             </label>
             <label class="checkbox-label">
-              <input type="checkbox" id="reqTransferFiles" />
+              <input type="checkbox" id="reqTransferFiles" checked />
               <span data-i18n="reqTransfer">Request file transfer &amp; clipboard sync</span>
             </label>
             <label class="checkbox-label" id="liveDisplayWrap" hidden>
@@ -100,6 +100,18 @@
         <div class="recent-wrap" id="recentWrap" hidden>
           <p class="label" data-i18n="recentConnections">Recent Connections</p>
           <div class="recent-list" id="recentList"></div>
+        </div>
+        <div class="web-identity-box" id="webIdentityWrap" hidden>
+          <div class="web-identity-header">
+            <span class="label" data-i18n="webIdentityTitle">Trusted browser identity</span>
+            <code class="badge" id="webFingerprint"></code>
+          </div>
+          <label for="webDeviceName" class="label" data-i18n="webDeviceNameLabel">This browser's name</label>
+          <div class="input-row">
+            <input id="webDeviceName" type="text" maxlength="64" autocomplete="off" />
+            <button class="btn btn-secondary" id="resetWebIdentityBtn" type="button" data-i18n="resetIdentityBtn">New Identity</button>
+          </div>
+          <p class="hint" id="webIdentityHint" data-i18n="webIdentityVerified">Verified — the remote host can trust this browser for future sessions.</p>
         </div>
         <p class="hint" id="webDownloadHint" data-i18n="webDownloadHint" hidden>
           Need to be controlled? Install Maia Remote Desktop on the target computer (Windows, macOS, or Linux) to get its 9-digit Maia Address.
@@ -126,6 +138,7 @@
           </label>
           <button class="btn btn-secondary" id="syncClipboardBtn" data-i18n="sendClipboard" type="button" hidden>Send Clipboard</button>
           <button class="btn btn-secondary" id="sendFileBtn" data-i18n="sendFile" type="button" hidden>Send File</button>
+          <button class="btn btn-secondary" id="receiveFileBtn" data-i18n="receiveFile" type="button" hidden>Receive File</button>
           <input type="file" id="fileInput" hidden />
           <button class="btn btn-secondary" id="fullscreenBtn" type="button" data-i18n="fullscreenBtn">Fullscreen</button>
           <button class="btn btn-danger" id="disconnectBtn" type="button" data-i18n="disconnectBtn">Disconnect</button>
@@ -151,7 +164,10 @@
             <h3>Remote Session Active</h3>
             <p id="hostActivePeer">A technician is currently viewing your screen.</p>
             <p id="accessibilityPending" role="status" hidden data-i18n="accessibilityPending"></p>
-            <button class="btn btn-danger" id="hostDisconnectBtn" type="button">Disconnect Immediately</button>
+            <div class="host-overlay-actions">
+              <button class="btn btn-secondary" id="hostSendFileBtn" data-i18n="sendFile" type="button" hidden>Send File</button>
+              <button class="btn btn-danger" id="hostDisconnectBtn" data-i18n="disconnectImmediately" type="button">Disconnect Immediately</button>
+            </div>
           </div>
         </div>
       </div>
@@ -193,6 +209,28 @@
       </div>
     </div>
   </div>
+
+  <!-- Remote File Browser Modal (Receive files from remote host) -->
+  <dialog id="remoteFilesModal" class="dialog-modal" closedby="any" aria-labelledby="remoteFilesTitle">
+    <div class="dialog-header">
+      <h1 id="remoteFilesTitle" data-i18n="remoteFilesTitle">Receive file from remote computer</h1>
+      <form method="dialog">
+        <button class="btn btn-secondary" value="close" data-i18n="closeBtn">Close</button>
+      </form>
+    </div>
+    <div class="remote-files-toolbar">
+      <button class="btn btn-secondary" id="remoteFilesHomeBtn" type="button" data-i18n="remoteFilesHome">Home</button>
+      <button class="btn btn-secondary" id="remoteFilesUpBtn" type="button" data-i18n="remoteFilesUp">Up</button>
+      <button class="btn btn-secondary" id="remoteFilesRefreshBtn" type="button" data-i18n="remoteFilesRefresh">Refresh</button>
+      <form id="remoteFilesPathForm" class="remote-files-path-form">
+        <input id="remoteFilesPath" type="text" autocomplete="off" aria-label="Remote folder path" />
+        <button class="btn btn-secondary" id="remoteFilesGoBtn" type="submit" data-i18n="remoteFilesGo">Open</button>
+      </form>
+    </div>
+    <input id="remoteFilesFilter" class="remote-files-filter" type="search" autocomplete="off" autofocus placeholder="Filter files..." />
+    <p id="remoteFilesStatus" class="status-message" role="status"></p>
+    <div id="remoteFilesList" class="remote-files-list"></div>
+  </dialog>
 
   <script type="module" src="js/app.js"></script>
 </body>

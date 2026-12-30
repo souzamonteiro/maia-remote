@@ -32,17 +32,43 @@ export async function sendMessage(channel, message) {
   channel.send(frame);
 }
 
-export async function sendFile(channel, file, progress) {
-  if (file.size > maxFileSize) throw new Error('File exceeds 256 MiB');
+export const transferChunkSize = chunkSize;
+
+function bytesToBase64(bytes) {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+export async function sendFileFromChunks(channel, { name, size, readChunk }, progress = () => {}) {
+  if (!Number.isSafeInteger(size) || size < 0 || size > maxFileSize) {
+    throw new Error('File exceeds 256 MiB');
+  }
   const id = crypto.randomUUID();
-  await sendMessage(channel, { kind: 'fileStart', id, name: file.name, total: file.size });
-  for (let offset = 0; offset < file.size; offset += chunkSize) {
-    const bytes = new Uint8Array(await file.slice(offset, offset + chunkSize).arrayBuffer());
-    const data = btoa(String.fromCharCode(...bytes));
+  await sendMessage(channel, { kind: 'fileStart', id, name, total: size });
+  for (let offset = 0; offset < size; offset += chunkSize) {
+    const length = Math.min(chunkSize, size - offset);
+    const bytes = new Uint8Array(await readChunk(offset, length));
+    if (!bytes.length) throw new Error('Unexpected end of file');
+    const data = bytesToBase64(bytes);
     await sendMessage(channel, { kind: 'fileChunk', id, data });
-    if (offset % (chunkSize * 32) === 0) progress(Math.floor(100 * offset / file.size));
+    if (offset % (chunkSize * 32) === 0) progress(Math.floor(100 * offset / size));
   }
   await sendMessage(channel, { kind: 'fileEnd', id });
+}
+
+export async function sendFile(channel, file, progress) {
+  return sendFileFromChunks(
+    channel,
+    {
+      name: file.name,
+      size: file.size,
+      readChunk: (offset, length) => file.slice(offset, offset + length).arrayBuffer(),
+    },
+    progress
+  );
 }
 
 // One incoming file per direction and per authorized session.

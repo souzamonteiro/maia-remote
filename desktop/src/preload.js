@@ -10,7 +10,10 @@ contextBridge.exposeInMainWorld('maiaDesktop', {
   onAccessibilityPending: callback => {
     ipcRenderer.on('maia:accessibility-pending', (_event, pending) => callback(pending));
   },
-  setTransferSession: id => ipcRenderer.send('maia:transfer-session', id),
+  setTransferSession: (id, role) => ipcRenderer.send('maia:transfer-session', id, role),
+  listRemoteDir: (id, dirPath) => ipcRenderer.invoke('maia:list-remote-dir', id, dirPath),
+  statRemoteFile: (id, filePath) => ipcRenderer.invoke('maia:stat-remote-file', id, filePath),
+  readRemoteFileChunk: (id, filePath, offset, length) => ipcRenderer.invoke('maia:read-remote-file-chunk', id, filePath, offset, length),
   setClipboardSync: (id, enabled) => ipcRenderer.send('maia:clipboard-sync', id, enabled),
   onClipboardChange: callback => {
     ipcRenderer.on('maia:clipboard-change', (_event, id, text) => callback(id, text));

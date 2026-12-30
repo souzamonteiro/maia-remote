@@ -405,3 +405,47 @@ test('desktop TrustedPeersStore enforces opt-in unattended access policy', async
   assert.equal(store.load().unattendedEnabled, false);
   assert.equal(store.load().peers.length, 0);
 });
+
+test('web controller using Web Crypto Ed25519 identity is verified and trusted-eligible on host', async t => {
+  const srv = await startTestServer();
+  t.after(() => srv.close());
+
+  const hostWs = await connectWs(srv.wsUrl);
+  const webWs = await connectWs(srv.wsUrl);
+  t.after(() => {
+    hostWs.close();
+    webWs.close();
+  });
+
+  const hostId = makeTestIdentity();
+  const hostReg = await hostWs.rpc('device.register', {
+    displayName: 'Host-PC',
+    platform: 'linux',
+    mode: 'host',
+    publicKey: hostId.publicKey,
+    signature: hostId.signNonce(hostWs.authNonce),
+  });
+
+  const { loadOrCreateWebIdentity, signWebChallenge } = await import('../../client/js/web-identity.js');
+  const webId = await loadOrCreateWebIdentity('Chrome (Linux)');
+  const webSig = await signWebChallenge(webWs.authNonce);
+  const webReg = await webWs.rpc('device.register', {
+    displayName: webId.displayName,
+    platform: 'web',
+    mode: 'controller',
+    publicKey: webId.publicKey,
+    signature: webSig,
+  });
+  assert.equal(webReg.type, 'device.registered');
+  assert.equal(webReg.payload.verified, true);
+
+  await webWs.rpc('session.request', {
+    targetAddress: hostReg.payload.address,
+    permissions: { viewScreen: true, controlInput: true, transferFiles: true },
+  });
+  const incoming = await hostWs.nextMessage();
+  assert.equal(incoming.type, 'session.incoming');
+  assert.equal(incoming.payload.controllerVerified, true);
+  assert.equal(incoming.payload.controllerFingerprint, webId.fingerprint);
+  assert.equal(incoming.payload.controllerName, 'Chrome (Linux)');
+});

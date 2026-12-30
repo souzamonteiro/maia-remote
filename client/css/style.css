@@ -439,4 +439,165 @@ input[type="text"]:focus {
   gap: 10px;
 }
 
+.web-identity-box {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.web-identity-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.web-identity-header .label {
+  margin: 0;
+}
+
+.host-overlay-actions {
+  margin-top: 16px;
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+dialog.dialog-modal {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px;
+  width: min(680px, calc(100vw - 32px));
+  max-height: min(82vh, 680px);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+}
+
+dialog.dialog-modal[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+dialog.dialog-modal:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.dialog-modal::backdrop {
+  background: rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dialog-header h1 {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.remote-files-toolbar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.remote-files-path-form {
+  display: flex;
+  gap: 8px;
+  flex: 1 1 240px;
+}
+
+.remote-files-filter {
+  width: 100%;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 0.92rem;
+}
+
+.remote-files-filter:focus {
+  outline: 2px solid var(--primary);
+  border-color: transparent;
+}
+
+.remote-files-list {
+  flex: 1;
+  min-height: 220px;
+  max-height: 400px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.remote-file-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(40, 53, 75, 0.6);
+}
+
+.remote-file-row:last-child {
+  border-bottom: none;
+}
+
+.remote-file-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+  background: none;
+  border: none;
+  color: var(--text);
+  font-size: 0.92rem;
+  text-align: left;
+  padding: 2px 0;
+  cursor: pointer;
+}
+
+.remote-file-name:hover {
+  color: #93c5fd;
+}
+
+.remote-file-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.remote-file-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.remote-file-size {
+  font-size: 0.8rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.remote-files-empty {
+  padding: 24px 16px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
 [hidden] { display: none !important; }

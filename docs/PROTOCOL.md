@@ -57,3 +57,7 @@ Both peers may send after the authorized channel opens. Version 0.1.1 limits enc
 - `fileStart`: `{ "kind": "fileStart", "id": string, "name": string, "total": number }`
 - `fileChunk`: `{ "kind": "fileChunk", "id": string, "data": "<base64>" }`
 - `fileEnd`: `{ "kind": "fileEnd", "id": string }`
+- `fileListRequest`: `{ "kind": "fileListRequest", "id": string, "path"?: string }` (controller requests directory listing from host when `transferFiles` is granted)
+- `fileListResponse`: `{ "kind": "fileListResponse", "id": string, "currentPath"?: string, "parentPath"?: string | null, "homePath"?: string, "entries"?: Array<{ name, path, isDirectory, size }>, "truncated"?: boolean, "error"?: string }`
+- `fileDownloadRequest`: `{ "kind": "fileDownloadRequest", "id": string, "path": string }` (controller requests host to stream a file back using `fileStart` / `fileChunk` / `fileEnd`)
+- `fileDownloadError`: `{ "kind": "fileDownloadError", "id": string, "error": string }`

@@ -1,11 +1,13 @@
 const path = require('node:path');
 const fs = require('node:fs');
-const { app, BrowserWindow, clipboard, desktopCapturer, ipcMain, session, systemPreferences, Tray, Menu, nativeImage } = require('electron');
+const { app, BrowserWindow, clipboard, desktopCapturer, ipcMain, powerSaveBlocker, session, systemPreferences, Tray, Menu, nativeImage } = require('electron');
 require('./playout')(app);
 const { loadOrCreateIdentity, signChallenge } = require('./identity');
 const { NativeInputBridge } = require('./input-bridge');
 const { LocalAuditLogger } = require('./local-audit');
 const { TrustedPeersStore } = require('./trusted-peers');
+const { createPowerGuard } = require('./power-guard');
+const { listDirectory, statReadableFile, readFileSlice } = require('./remote-files');
 
 const isWayland =
   process.platform === 'linux' &&
@@ -21,9 +23,11 @@ let tray = null;
 let inputBridge = null;
 let localAudit = null;
 let trustedPeers = null;
+let powerGuard = null;
 const { waitForAccessibility } = require('./mac-accessibility');
 let sessionActive = false;
 let transferSession = null;
+let transferRole = null;
 let clipboardTimer;
 let lastClipboardText;
 
@@ -37,6 +41,7 @@ let cancelPermissionCheck = null;
 function stopControl() {
   stopClipboardSync();
   transferSession = null;
+  transferRole = null;
   cancelPermissionCheck?.();
   cancelPermissionCheck = null;
   sessionActive = false;
@@ -160,6 +165,8 @@ function createTray() {
 }
 
 app.whenReady().then(() => {
+  powerGuard = createPowerGuard({ powerSaveBlocker });
+  powerGuard.start();
   inputBridge = new NativeInputBridge(process.resourcesPath);
   localAudit = new LocalAuditLogger(app.getPath('userData'));
   trustedPeers = new TrustedPeersStore(app.getPath('userData'));
@@ -244,10 +251,36 @@ app.whenReady().then(() => {
     }
   });
 
-  ipcMain.on('maia:transfer-session', (event, id) => {
+  ipcMain.on('maia:transfer-session', (event, id, role) => {
     if (event.senderFrame !== mainWindow?.webContents.mainFrame) return;
     stopClipboardSync();
     transferSession = typeof id === 'string' && id ? id : null;
+    transferRole = transferSession && (role === 'host' || role === 'controller') ? role : null;
+  });
+
+  ipcMain.handle('maia:list-remote-dir', (event, id, dirPath) => {
+    if (event.senderFrame !== mainWindow?.webContents.mainFrame || !transferSession ||
+        id !== transferSession || transferRole !== 'host') {
+      throw new Error('Remote file access unavailable');
+    }
+    return listDirectory(dirPath);
+  });
+
+  ipcMain.handle('maia:stat-remote-file', (event, id, filePath) => {
+    if (event.senderFrame !== mainWindow?.webContents.mainFrame || !transferSession ||
+        id !== transferSession || transferRole !== 'host') {
+      throw new Error('Remote file access unavailable');
+    }
+    return statReadableFile(filePath);
+  });
+
+  ipcMain.handle('maia:read-remote-file-chunk', async (event, id, filePath, offset, length) => {
+    if (event.senderFrame !== mainWindow?.webContents.mainFrame || !transferSession ||
+        id !== transferSession || transferRole !== 'host') {
+      throw new Error('Remote file access unavailable');
+    }
+    const buf = await readFileSlice(filePath, offset, length);
+    return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
   });
 
   ipcMain.on('maia:clipboard-sync', (event, id, enabled) => {
@@ -308,4 +341,11 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
-app.on('before-quit', stopControl);
+app.on('before-quit', () => {
+  stopControl();
+  powerGuard?.stop();
+});
+
+app.on('will-quit', () => {
+  powerGuard?.stop();
+});
