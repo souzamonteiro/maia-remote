@@ -1,5 +1,6 @@
 const CATALOG = {
   en: {
+    liveDisplay: 'Low-latency display',
     clipboardReceived: 'Clipboard received.',
     autoClipboard: 'Automatically send newly copied text',
     clipboardSent: 'Text copied on the remote device.',
@@ -42,6 +43,7 @@ const CATALOG = {
     acceptBtn: 'Accept',
   },
   pt: {
+    liveDisplay: 'Exibição de baixa latência',
     clipboardReceived: 'Texto recebido na área de transferência.',
     autoClipboard: 'Enviar automaticamente novos textos copiados',
     clipboardSent: 'Texto copiado na outra máquina.',
@@ -84,6 +86,7 @@ const CATALOG = {
     acceptBtn: 'Aceitar',
   },
   es: {
+    liveDisplay: 'Visualización de baja latencia',
     clipboardReceived: 'Texto recibido en el portapapeles.',
     autoClipboard: 'Enviar automáticamente los textos nuevos copiados',
     clipboardSent: 'Texto copiado en el otro equipo.',

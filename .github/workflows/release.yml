@@ -63,6 +63,10 @@ jobs:
       - name: Install desktop dependencies
         run: npm --prefix desktop ci
 
+      - name: Test low-latency display in macOS Electron
+        if: matrix.platform == 'darwin'
+        run: desktop/node_modules/.bin/electron desktop/test/live-display.cjs
+
       - name: Package Electron installer
         shell: bash
         run: ${{ matrix.build_cmd }} -- -c.directories.output=dist/ci

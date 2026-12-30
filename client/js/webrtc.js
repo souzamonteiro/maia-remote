@@ -223,7 +223,7 @@ export class RemotePeerSession {
       const report = await this.pc.getStats();
       let rttMs = null;
       let fps = null;
-      let captureFps, limitation;
+      let captureFps, limitation, bufferMs, decodeMs;
       let width = null;
       let height = null;
       let bytes = null;
@@ -238,6 +238,16 @@ export class RemotePeerSession {
           (this.role === 'controller' && stat.type === 'inbound-rtp' && stat.kind === 'video') ||
           (this.role === 'host' && stat.type === 'outbound-rtp' && stat.kind === 'video')
         ) {
+          if (stat.type === 'inbound-rtp') {
+            const prev = this.lastInbound;
+            if (prev && prev.id === stat.id) {
+              const emitted = stat.jitterBufferEmittedCount - prev.jitterBufferEmittedCount;
+              const decoded = stat.framesDecoded - prev.framesDecoded;
+              if (emitted > 0) bufferMs = Math.round(1000 * (stat.jitterBufferDelay - prev.jitterBufferDelay) / emitted);
+              if (decoded > 0) decodeMs = Math.round(1000 * (stat.totalDecodeTime - prev.totalDecodeTime) / decoded);
+            }
+            this.lastInbound = stat;
+          }
           fps = typeof stat.framesPerSecond === 'number' ? Math.round(stat.framesPerSecond) : null;
           if (stat.qualityLimitationReason !== 'none') limitation = stat.qualityLimitationReason;
           width = stat.frameWidth || null;
@@ -257,7 +267,7 @@ export class RemotePeerSession {
         this.lastStatsTs = now;
       }
 
-      this.onStats({ captureFps, limitation, rttMs, fps, width, height, mbps });
+      this.onStats({ bufferMs, decodeMs, captureFps, limitation, rttMs, fps, width, height, mbps });
     } catch {
       // Ignore transient stats errors
     }

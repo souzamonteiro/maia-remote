@@ -72,6 +72,7 @@ app.whenReady().then(async () => {
     const transfer = round !== 3;
     if (!host) {
       await run(`
+        liveDisplay.checked = ${round >= 2};
         reqTransferFiles.checked = ${transfer};
         reqControlInput.checked = false;
         remoteAddressInput.value = ${JSON.stringify(target)};
@@ -84,7 +85,11 @@ app.whenReady().then(async () => {
     }
     // Rounds 2 and 3 must be authorized without a second click.
     await wait('session ' + round, () => run('!sessionView.hidden'));
-    if (!host) await wait('video', () => run('remoteVideo.videoWidth === 480'));
+    if (!host) {
+      await wait('video', () => run(round >= 2
+        ? '!liveCanvas.hidden && liveCanvas.width === 480 && liveCanvas.height === 240'
+        : 'remoteVideo.videoWidth === 480'));
+    }
     if (host && round < 2) {
       await wait('saved trust', () => run('trustedNames.textContent.length > 0'));
       await run('unattendedToggle.click()');

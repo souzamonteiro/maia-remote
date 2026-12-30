@@ -1,3 +1,4 @@
+import { showLatestFrame } from './live-display.js';
 import { fileReceiver, sendFile, sendMessage } from './transfer.js';
 import { SignalingClient } from './signaling.js';
 import { RemotePeerSession, videoProfile } from './webrtc.js';
@@ -54,6 +55,8 @@ const el = {
   fullscreenBtn: document.getElementById('fullscreenBtn'),
   disconnectBtn: document.getElementById('disconnectBtn'),
   hostDisconnectBtn: document.getElementById('hostDisconnectBtn'),
+  liveDisplay: document.getElementById('liveDisplay'),
+  liveCanvas: document.getElementById('liveCanvas'),
   remoteVideo: document.getElementById('remoteVideo'),
   hostActiveOverlay: document.getElementById('hostActiveOverlay'),
   accessibilityPending: document.getElementById('accessibilityPending'),
@@ -89,17 +92,20 @@ let currentSession = null;
 let peerSession = null;
 let localStream = null;
 let inputController = null;
+let stopDisplay = null;
 let rightClickArmed = false;
 let pendingIncoming = null;
 let hostAttempt = null;
 let startAuthorizedHostSession = null;
 
-function formatTelemetry({ captureFps, limitation, rttMs, fps, width, height, mbps }) {
+function formatTelemetry({ bufferMs, decodeMs, captureFps, limitation, rttMs, fps, width, height, mbps }) {
   const parts = [];
   if (width && height) parts.push(`${width}x${height}`);
   if (fps !== null) parts.push(captureFps == null ? `${fps} fps` : `${captureFps} → ${fps} fps`);
   if (limitation) parts.push(limitation);
-  if (rttMs !== null) parts.push(`${rttMs} ms`);
+  if (rttMs !== null) parts.push(`RTT ${rttMs} ms`);
+  if (Number.isFinite(bufferMs)) parts.push(`buffer ${bufferMs} ms`);
+  if (Number.isFinite(decodeMs)) parts.push(`decode ${decodeMs} ms`);
   if (mbps !== null) parts.push(`${mbps} Mbps`);
   return parts.join(' · ');
 }
@@ -187,6 +193,11 @@ function cleanupSession() {
     for (const t of localStream.getTracks()) t.stop();
     localStream = null;
   }
+  stopDisplay?.();
+  stopDisplay = null;
+  el.liveCanvas.hidden = true;
+  el.liveCanvas.width = 0;
+  el.remoteVideo.hidden = false;
   el.remoteVideo.srcObject = null;
   currentSession = null;
   el.sessionView.hidden = true;
@@ -197,6 +208,7 @@ function cleanupSession() {
   el.syncClipboardBtn.hidden = true;
   el.sendFileBtn.hidden = true;
   el.connectBtn.disabled = false;
+  desktopApi?.setViewerActive?.(false);
   desktopApi?.setTransferSession?.(null);
   desktopApi?.releaseAllKeys?.();
   desktopApi?.setSessionActive?.(false);
@@ -296,6 +308,10 @@ async function init() {
     el.qualitySelectWrap.hidden = false;
     identity = await desktopApi.getIdentity();
     const plat = await desktopApi.getPlatformInfo();
+    if (typeof MediaStreamTrackProcessor === 'function') {
+      document.getElementById('liveDisplayWrap').hidden = false;
+      el.liveDisplay.checked = plat.platform === 'darwin';
+    }
     isLinux = plat.platform === 'linux';
     if (isLinux) el.qualitySelect.value = 'interactive';
     isWayland = Boolean(plat.isWayland);
@@ -532,6 +548,7 @@ async function init() {
     el.sessionRoleBadge.textContent = 'Controller';
     el.sessionTitle.textContent = `Connected to ${currentSession.hostAddress}`;
     saveRecentConnection(currentSession.hostAddress, currentSession.hostName);
+    desktopApi?.setViewerActive?.(true);
     const allowTransfer = Boolean(payload.permissions?.transferFiles);
 
     peerSession = new RemotePeerSession({
@@ -539,16 +556,30 @@ async function init() {
       sessionId: payload.sessionId,
       role: 'controller',
       rtcConfig: payload.rtcConfig,
-      onTrack: (_track, stream) => {
-        el.remoteVideo.srcObject = stream;
-        if (payload.permissions?.controlInput) {
-          inputController = attachInputCapture(el.remoteVideo, evt => peerSession?.sendInput(evt), {
-            mobileKeyInput: el.mobileKeyInput,
-            onRightClickConsumed: () => {
-              rightClickArmed = false;
-              el.rightClickBtn.classList.remove('active');
-            },
-          });
+      onTrack: (track, stream) => {
+        if (track.kind !== 'video' || currentSession?.id !== payload.sessionId) return;
+        stopDisplay?.();
+        stopDisplay = null;
+        const display = direct => {
+          inputController?.dispose();
+          inputController = null;
+          el.liveCanvas.hidden = !direct;
+          el.remoteVideo.hidden = direct;
+          el.remoteVideo.srcObject = direct ? null : stream;
+          if (payload.permissions?.controlInput) {
+            const surface = direct ? el.liveCanvas : el.remoteVideo;
+            inputController = attachInputCapture(surface, evt => peerSession?.sendInput(evt), {
+              mobileKeyInput: el.mobileKeyInput,
+              onRightClickConsumed: () => {
+                rightClickArmed = false;
+                el.rightClickBtn.classList.remove('active');
+              },
+            });
+          }
+        };
+        display(el.liveDisplay.checked);
+        if (el.liveDisplay.checked) {
+          stopDisplay = showLatestFrame(track, el.liveCanvas, () => display(false));
         }
       },
       ...transfers(payload.sessionId, allowTransfer),
@@ -719,7 +750,7 @@ el.hostDisconnectBtn.addEventListener('click', handleDisconnect);
 
 el.fullscreenBtn.addEventListener('click', () => {
   if (!document.fullscreenElement) {
-    el.remoteVideo.requestFullscreen?.();
+    (el.liveCanvas.hidden ? el.remoteVideo : el.liveCanvas).requestFullscreen?.();
   } else {
     document.exitFullscreen?.();
   }

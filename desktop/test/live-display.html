@@ -1,0 +1,40 @@
+<!doctype html>
+<meta charset="utf-8">
+<script>
+async function testDisplay() {
+  const { showLatestFrame } = await import('../../client/js/live-display.js');
+  const track = new MediaStreamTrackGenerator({kind: 'video'});
+  const writer = track.writable.getWriter();
+  const canvas = document.createElement('canvas');
+  const source = document.createElement('canvas');
+  source.width = 320;
+  source.height = 180;
+  const ctx = source.getContext('2d');
+  let fallback = false;
+  const stop = showLatestFrame(track, canvas, () => { fallback = true; });
+  async function send(color, timestamp) {
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, source.width, source.height);
+    await writer.write(new VideoFrame(source, {timestamp}));
+  }
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const red = () => canvas.getContext('2d').getImageData(1,1,1,1).data[0];
+  await send('black', 0);
+  for (let i=0; i<100 && canvas.width !== 320; ++i) await sleep(10);
+  if (canvas.width !== 320 || fallback) throw Error('No direct video output');
+  // Submit two seconds of frames as a burst. The display must not replay them in real time.
+  for (let i=1; i<60; ++i) await send('black', i * 33333);
+  source.width = 640;
+  const start = performance.now();
+  await send('red', 2000000);
+  while (red() < 200 && performance.now() - start < 1000) await sleep(5);
+  const delay = performance.now() - start;
+  if (red() < 200 || fallback || canvas.width !== 640 || delay >= 1000) throw Error('Stale output');
+  stop();
+  await send('black', 2100000);
+  await sleep(50);
+  if (red() < 200 || fallback) throw Error('Output after stop');
+  await writer.close();
+  return 'Final frame drawn after ' + Math.round(delay) + ' ms';
+}
+</script>

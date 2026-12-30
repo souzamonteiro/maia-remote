@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('maiaDesktop', {
   },
   readClipboard: id => ipcRenderer.invoke('maia:read-clipboard', id),
   writeClipboard: (id, text) => ipcRenderer.invoke('maia:write-clipboard', id, text),
+  setViewerActive: active => ipcRenderer.send('maia:viewer-active', Boolean(active)),
   setSessionActive: (active, sharing) => ipcRenderer.send('maia:set-session-active', Boolean(active), Boolean(sharing)),
   logAudit: (event, details) => ipcRenderer.send('maia:audit-log', { event, details }),
   getTrustedState: () => ipcRenderer.invoke('maia:get-trusted-state'),

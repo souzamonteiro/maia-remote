@@ -2,8 +2,8 @@ export function computeNormalizedCoords(videoEl, clientX, clientY) {
   const rect = videoEl.getBoundingClientRect();
   if (!rect.width || !rect.height) return null;
 
-  const videoWidth = videoEl.videoWidth || rect.width;
-  const videoHeight = videoEl.videoHeight || rect.height;
+  const videoWidth = videoEl.videoWidth || videoEl.width || rect.width;
+  const videoHeight = videoEl.videoHeight || videoEl.height || rect.height;
   const videoRatio = videoWidth / videoHeight;
   const boxRatio = rect.width / rect.height;
 

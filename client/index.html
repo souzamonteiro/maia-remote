@@ -90,6 +90,10 @@
               <input type="checkbox" id="reqTransferFiles" />
               <span data-i18n="reqTransfer">Request file transfer &amp; clipboard sync</span>
             </label>
+            <label class="checkbox-label" id="liveDisplayWrap" hidden>
+              <input type="checkbox" id="liveDisplay" />
+              <span data-i18n="liveDisplay">Low-latency display</span>
+            </label>
           </div>
         </form>
         <p class="status-message" id="connectStatus" role="status"></p>
@@ -130,6 +134,7 @@
 
       <div id="sessionStatus" role="status" class="status-message"></div>
       <div class="viewport-wrap" id="viewportWrap">
+        <canvas id="liveCanvas" hidden></canvas>
         <video id="remoteVideo" autoplay playsinline muted></video>
         <input
           id="mobileKeyInput"
@@ -154,7 +159,7 @@
 
     <footer class="footer">
       <span>Encrypted WebRTC P2P / TURN</span>
-      <span>v0.1.3 &middot; <a href="https://www.maiaplatform.org/" target="_blank" rel="noopener noreferrer">Maia Platform</a></span>
+      <span>v0.1.4 &middot; <a href="https://www.maiaplatform.org/" target="_blank" rel="noopener noreferrer">Maia Platform</a></span>
     </footer>
   </div>
 

@@ -217,6 +217,12 @@ app.whenReady().then(() => {
     inputBridge?.releaseAllKeys();
   });
 
+  ipcMain.on('maia:viewer-active', (event, active) => {
+    if (process.platform === 'darwin' && event.senderFrame === mainWindow?.webContents.mainFrame) {
+      event.sender.setBackgroundThrottling(!active);
+    }
+  });
+
   ipcMain.on('maia:set-session-active', (event, active, sharing) => {
     if (event.sender !== mainWindow?.webContents) return;
     stopControl();
