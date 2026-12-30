@@ -1,0 +1,19 @@
+name: macOS WebRTC playback comparison
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: macos-latest
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: ['35.7.5', '45.8.3']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix "$RUNNER_TEMP/player" electron@${{ matrix.runtime }}
+      - run: '"$RUNNER_TEMP/player/node_modules/.bin/electron" desktop/test/playback.cjs'

@@ -1,0 +1,90 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>body{margin:0}video,canvas{width:100vw;height:95vh;object-fit:contain}</style>
+<video autoplay playsinline muted></video><canvas hidden></canvas>
+<script>
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function measure(codec) {
+  const {showLatestFrame} = await import('../../client/js/live-display.js');
+  const video = document.querySelector('video');
+  const direct = document.querySelector('canvas');
+  const codecs = RTCRtpReceiver.getCapabilities('video').codecs.filter(c => c.mimeType === 'video/' + codec);
+  if (!codecs.length) return {codec, available:false};
+  const a = new RTCPeerConnection({iceServers:[]});
+  const b = new RTCPeerConnection({iceServers:[]});
+  a.onicecandidate = e => { if (e.candidate) b.addIceCandidate(e.candidate); };
+  b.onicecandidate = e => { if (e.candidate) a.addIceCandidate(e.candidate); };
+  const source = document.createElement('canvas');
+  source.width = 1280;
+  source.height = 720;
+  const ctx = source.getContext('2d');
+  const sample = document.createElement('canvas').getContext('2d', {willReadFrequently:true});
+  const times = [];
+  const timer = setInterval(() => {
+    const id = times.length;
+    times.push(performance.now());
+    ctx.fillStyle = '#174665';
+    ctx.fillRect(0,0,1280,720);
+    ctx.fillStyle = 'white';
+    ctx.font = '32px sans-serif';
+    for (let y=90; y<720; y+=45) ctx.fillText('Maia Remote • ' + id, (id*8)%900,y);
+    for (let i=0; i<12; i++) {
+      ctx.fillStyle = id & (1<<i) ? 'white' : 'black';
+      ctx.fillRect(i*32,0,32,32);
+    }
+  }, 17);
+  const stream = source.captureStream(60);
+  const track = stream.getVideoTracks()[0];
+  track.contentHint = 'motion';
+  const sender = a.addTrack(track, stream);
+  a.getTransceivers()[0].setCodecPreferences(codecs);
+  let incoming;
+  b.ontrack = e => {
+    incoming = e.track;
+    if ('jitterBufferTarget' in e.receiver) e.receiver.jitterBufferTarget = 0;
+    video.srcObject = e.streams[0];
+  };
+  await a.setLocalDescription(await a.createOffer());
+  await b.setRemoteDescription(a.localDescription);
+  await b.setLocalDescription(await b.createAnswer());
+  await a.setRemoteDescription(b.localDescription);
+  const params = sender.getParameters();
+  Object.assign(params.encodings[0], {maxBitrate:12000000,maxFramerate:60});
+  params.degradationPreference = 'maintain-framerate';
+  await sender.setParameters(params);
+  const results = {codec};
+  let stop;
+  for (const surface of [video, direct]) {
+    if (surface === direct) {
+      video.srcObject = null;
+      stop = showLatestFrame(incoming,direct,() => {results.fallback = true;});
+    }
+    video.hidden = surface !== video;
+    direct.hidden = surface !== direct;
+    await sleep(1800);
+    const samples = [];
+    for (let i=0; i<32; ++i) {
+      await sleep(90);
+      if (surface === video && !video.videoWidth) continue;
+      const scale = (surface.videoWidth || surface.width) / source.width;
+      sample.drawImage(surface,0,0,384*scale,32*scale,0,0,12,1);
+      const pixels = sample.getImageData(0,0,12,1).data;
+      let id = 0;
+      for (let bit=0; bit<12; ++bit) if (pixels[bit*4]>128) id |= 1<<bit;
+      if (id && id < times.length) samples.push(Math.round(performance.now()-times[id]));
+    }
+    const stat = [...(await b.getStats()).values()].find(s=>s.type==='inbound-rtp');
+    samples.sort((a,b)=>a-b);
+    results[surface.tagName] = {n:samples.length, median:samples[samples.length>>1],
+      p95:samples[Math.floor(samples.length*.95)], fps:stat?.framesPerSecond,
+      buffer:Math.round(1000*stat?.jitterBufferDelay/stat?.jitterBufferEmittedCount),
+      decoder:stat?.decoderImplementation};
+  }
+  stop?.();
+  clearInterval(timer);
+  track.stop();
+  a.close();
+  b.close();
+  return results;
+}
+</script>
